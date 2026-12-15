@@ -3,7 +3,7 @@ import { computed, reactive } from 'vue'
 
 import type { Item } from '../game/engine'
 import { FORMATS } from '../game/formats'
-import { ROUND_POINTS, fit, rank, total } from '../game/formats/feud'
+import { rank, total } from '../game/formats/feud'
 import { MAX_ENTRIES } from '../game/formats/format'
 import { readNumber, showNumber } from '../game/numbers'
 
@@ -34,6 +34,7 @@ const problem = computed(() => {
   if (board && !filled.value.length) return 'Add at least one answer.'
   if (board && entries.value.length < filled.value.length) return 'Every answer needs words and a number.'
   if (props.item.format === 'feud' && entries.value.some((entry) => entry.value <= 0)) return 'Points have to be more than zero.'
+  if (props.item.format === 'feud' && entries.value.some((entry) => !Number.isInteger(entry.value))) return 'Points have to be whole numbers.'
   if (props.item.format === 'average' && !answer.value) return 'Type the real answer, as a number.'
   return ''
 })
@@ -42,7 +43,7 @@ const sum = computed(() => total(entries.value))
 function save() {
   if (problem.value) return
   const base = { id: props.item.id, text: draft.text.trim() }
-  if (props.item.format === 'feud') emit('save', { ...base, format: 'feud', entries: rank(fit(entries.value)) })
+  if (props.item.format === 'feud') emit('save', { ...base, format: 'feud', entries: rank(entries.value) })
   else if (props.item.format === 'danger') emit('save', { ...base, format: 'danger', entries: entries.value, trap: draft.trap })
   else if (props.item.format === 'average') emit('save', { ...base, format: 'average', answer: answer.value! })
   else emit('save', { ...base, format: props.item.format })
@@ -62,8 +63,9 @@ function save() {
     </template>
     <label v-if="item.format === 'average'" class="stack tight">The real answer<input v-model="draft.answer" class="field" maxlength="20" inputmode="decimal" /></label>
     <label v-if="item.format === 'danger'" class="check"><input v-model="draft.trap" type="checkbox" /> The lowest is the trap. Untick it for the climb.</label>
+    <p v-if="item.format === 'feud'">Adds up to <strong>{{ sum }}</strong>.</p>
     <p v-if="problem" class="soft">{{ problem }}</p>
-    <p v-else-if="item.format === 'feud'">{{ sum === ROUND_POINTS ? 'Adds up to 100.' : `Adds up to ${sum}. Saving scales it to 100.` }}</p>
+
     <div class="row">
       <button class="btn main" type="submit" :disabled="!!problem">Save</button>
       <button class="btn quiet" type="button" @click="emit('cancel')">Cancel</button>

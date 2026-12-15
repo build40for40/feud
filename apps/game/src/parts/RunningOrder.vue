@@ -4,6 +4,7 @@ import { computed, ref } from 'vue'
 import type { Item, Played } from '../game/engine'
 import { FORMATS, FORMAT_IDS, nameOf } from '../game/formats'
 import type { FormatId } from '../game/formats'
+import { total } from '../game/formats/feud'
 import { showNumber } from '../game/numbers'
 import { parsePaste } from '../game/paste'
 import type { Draft } from '../game/paste'
@@ -17,7 +18,7 @@ const pasted = ref('')
 const parsed = computed(() => (pasted.value.trim() ? parsePaste(pasted.value) : null))
 const editing = ref<Item | null>(null)
 const played = (item: Item) => props.history.some((past) => past.itemId === item.id)
-const label = (item: Item | Draft) => (item.format === 'final' ? 'Final starts here' : nameOf({ ...item, id: '' }))
+const label = (item: Item | Draft) => (item.format === 'final' ? 'Final starts here' : nameOf({ ...item, id: '' }) + (item.format === 'feud' ? `, ${total(item.entries)} points` : ''))
 
 function add() {
   if (!parsed.value) return
@@ -78,7 +79,6 @@ function clear() {
     <textarea id="paste" v-model="pasted" class="field" rows="4" spellcheck="false" />
     <template v-if="parsed">
       <p v-for="problem in parsed.problems" :key="problem" class="error">{{ problem }}</p>
-      <p v-for="note in parsed.notes" :key="note">{{ note }}</p>
       <div v-for="(draft, index) in parsed.drafts" :key="index" class="preview">
         <strong>{{ draft.text }}</strong> <span class="soft">{{ label(draft) }}</span>
         <ol v-if="'entries' in draft" class="entries"><li v-for="(entry, place) in draft.entries" :key="place"><span>{{ entry.text }}</span><b>{{ showNumber(entry) }}</b></li></ol>

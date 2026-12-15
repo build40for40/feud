@@ -44,7 +44,7 @@ The host surveys about 30 fans, then runs the quiz on Google Meet. With everyone
 - **Fair buzzer:** each phone matches its clock to the room's, opens at the same instant and times its own tap, so a slow connection doesn't lose a face-off. The room waits 0.7 seconds after the first buzz for a faster one still on its way. Tapping early costs half a second.
 - **The host is the referee:** the app is the host's props, so it never enforces turns, penalties or who wins. Points, the buzzer, the bell and the big X work at any moment, any round can be left at any point, and undo goes back 25 steps.
 - **Running order:** any number of rounds in any order, plus a "final starts here" marker that shows a title and the scores. The host can jump, skip, reorder and replay.
-- **Feud:** 1 to 10 answers worth 100 in total, three strikes, then a steal. The host decides what counts and who gets the points.
+- **Feud:** 1 to 10 answers with whatever points the host wrote, three strikes, then a steal. Points are never scaled. The app suggests the next strike, but the host can pick any of X, XX and XXX. The host decides what counts and who gets the points.
 - **Danger board:** up to 10 names with hidden numbers. The lowest is the trap. With the trap off it's the climb.
 - **Team average:** everyone guesses a number on their phone and the closest team average is lit up. The host gives the points.
 - **Freestyle:** puts any words on the screen.
@@ -63,7 +63,7 @@ If the shape of a saved game changes, raise `version` and handle the old one in 
 
 ## Decided
 
-- The host names the teams and puts players in them.
+- The host names the teams and puts players in them. Their order matters: teams go left to right on the big screen, and the higher of two players with equal turns is suggested for the buzzer first.
 - Team looks are sci-fi powers with colour backdrops, not AI images.
 - No player accounts, automatic answer checking or Google Sheets connection.
 - Left out on purpose: fast money, automatic last team standing, lowest score wins, name that many and the big bet.
