@@ -374,7 +374,8 @@ function run(game: Game, action: Action, now: number, newId: NewId, random: Rand
       }
       const teams = inOrder(game, action.teams.map((id) => team(game, id).id))
       if (!teams.length) throw new RuleError('Pick at least one team.')
-      lower(game)
+      // The last round's winner would only confuse this one.
+      game.buzzer = null
       const format = FORMATS[item.format]
       const copy = structuredClone(item)
       game.round = {
