@@ -20,14 +20,14 @@ export interface FeudState {
 export type FeudMove =
   | { kind: 'play'; teamId: string }
   | { kind: 'reveal'; index: number }
-  | { kind: 'strike' }
+  /** Without a count it's whatever comes next. */
+  | { kind: 'strike'; count?: number }
   | { kind: 'award'; teamId: string | null }
 
 export interface FeudView extends Omit<FeudState, 'revealed'> {
   board: (Entry | null)[]
 }
 
-export const ROUND_POINTS = 100
 export const MAX_STRIKES = 3
 
 export const total = (entries: Pick<Entry, 'value'>[]) => entries.reduce((sum, entry) => sum + entry.value, 0)
@@ -35,30 +35,9 @@ export const total = (entries: Pick<Entry, 'value'>[]) => entries.reduce((sum, e
 /** Biggest first, the way the board shows them. Ties keep the order they came in. */
 export const rank = (entries: Entry[]) => [...entries].sort((a, b) => b.value - a.value)
 
-/** Scales the points so they come to exactly 100, handing the rounding leftovers to whoever lost the most. */
-export function scale(entries: Entry[]): Entry[] {
-  const sum = total(entries)
-  if (sum <= 0) return entries
-  const exact = entries.map((entry) => (entry.value * ROUND_POINTS) / sum)
-  const points = exact.map(Math.floor)
-  const left = ROUND_POINTS - points.reduce((a, b) => a + b, 0)
-  exact
-    .map((value, index) => ({ index, lost: value - Math.floor(value) }))
-    .sort((a, b) => b.lost - a.lost || a.index - b.index)
-    .slice(0, left)
-    .forEach(({ index }) => points[index]!++)
-  return entries.map((entry, index) => ({ text: entry.text, value: points[index]! }))
-}
-
-/** Leaves points that already add up alone, and scales anything else. */
-export const fit = (entries: Entry[]) =>
-  total(entries) === ROUND_POINTS && entries.every((entry) => Number.isInteger(entry.value))
-    ? entries.map(({ text, value }) => ({ text, value }))
-    : scale(entries)
-
 export const feud: Format<FeudItem, FeudState, FeudMove, FeudView> = {
   label: 'Feud',
-  blurb: 'Buzz, guess the board, three strikes, steal. Worth 100.',
+  blurb: 'Buzz, guess the board, three strikes, steal.',
   suits: 'pair',
   buzzerShows: true,
 
@@ -70,7 +49,6 @@ export const feud: Format<FeudItem, FeudState, FeudMove, FeudView> = {
     for (const { text, value } of entries) {
       if (!Number.isInteger(value) || value < 0) throw new RuleError(`"${text}" needs a whole number of points.`)
     }
-    if (total(entries) !== ROUND_POINTS) throw new RuleError(`"${base.text}" adds up to ${total(entries)}, not ${ROUND_POINTS}.`)
     return { ...base, format: 'feud', entries: rank(entries) }
   },
 
@@ -96,7 +74,8 @@ export const feud: Format<FeudItem, FeudState, FeudMove, FeudView> = {
       case 'strike':
         // Only the team playing the board collects strikes. Any other miss is one big X.
         if (state.stage !== 'play') return [{ kind: 'strike', count: 1 }]
-        state.strikes = Math.min(MAX_STRIKES, state.strikes + 1)
+        if (move.count !== undefined && ![1, 2, 3].includes(move.count)) throw new RuleError("That's not a number of strikes.")
+        state.strikes = move.count ?? Math.min(MAX_STRIKES, state.strikes + 1)
         if (state.strikes === MAX_STRIKES && teams.length > 1) state.stage = 'steal'
         return [{ kind: 'strike', count: state.strikes }]
       case 'award':

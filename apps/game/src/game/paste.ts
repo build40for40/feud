@@ -2,7 +2,7 @@
 
 import type { Item } from './engine'
 import { FORMATS } from './formats'
-import { ROUND_POINTS, fit, rank, total } from './formats/feud'
+import { rank } from './formats/feud'
 import { ENTRY_LIMIT, MAX_ENTRIES, TEXT_LIMIT } from './formats/format'
 import { readNumber } from './numbers'
 
@@ -55,8 +55,6 @@ export function cells(text: string): string[][] {
 export interface Parsed {
   drafts: Draft[]
   problems: string[]
-  /** Things that were changed on the way in. */
-  notes: string[]
 }
 
 function isHeader(row: string[]) {
@@ -83,7 +81,6 @@ export function parsePaste(text: string): Parsed {
   let current: Draft | null = null
   /** Averages that have been given their number, or already told off for a bad one. */
   const answered = new Set<Draft>()
-  const notes: string[] = []
 
   all.forEach((cellsInRow, index) => {
     if (index === header || !cellsInRow.some(Boolean)) return
@@ -121,6 +118,7 @@ export function parsePaste(text: string): Parsed {
     if (current.format === 'feud' || current.format === 'danger') {
       if (!answer) problems.push(`Row ${row} has a number but no answer.`)
       else if (!amount || (current.format === 'feud' && amount.value <= 0)) problems.push(`Row ${row}, "${answer}", needs a number.`)
+      else if (current.format === 'feud' && !Number.isInteger(amount.value)) problems.push(`Row ${row}, "${answer}", needs a whole number of points.`)
       else current.entries.push({ text: answer.slice(0, ENTRY_LIMIT), ...amount })
     } else if (current.format === 'average') {
       if (!amount) problems.push(`Row ${row}: "${current.text}" needs a number for its answer.`)
@@ -135,11 +133,7 @@ export function parsePaste(text: string): Parsed {
       if (draft.entries.length > MAX_ENTRIES) problems.push(`"${draft.text}" has ${draft.entries.length} answers. The board fits ${MAX_ENTRIES}.`)
     }
     if (draft.format === 'average' && !answered.has(draft)) problems.push(`"${draft.text}" needs a number for its answer.`)
-    if (draft.format === 'feud') {
-      const sum = total(draft.entries)
-      if (draft.entries.length && sum !== ROUND_POINTS) notes.push(`"${draft.text}" added up to ${sum}, so it's been scaled to ${ROUND_POINTS}.`)
-      drafts[index] = { ...draft, entries: rank(fit(draft.entries)) }
-    }
+    if (draft.format === 'feud') drafts[index] = { ...draft, entries: rank(draft.entries) }
   })
-  return { drafts, problems, notes }
+  return { drafts, problems }
 }

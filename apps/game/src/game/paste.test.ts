@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
 
-import { scale, total } from './formats/feud'
 import { readNumber, showAverage, showNumber } from './numbers'
 import { parsePaste } from './paste'
 
@@ -15,14 +14,6 @@ describe('numbers', () => {
     expect(showNumber(readNumber('£2.9bn')!)).toBe('£2.9bn')
     expect(showNumber(readNumber('2900000')!)).toBe('2,900,000')
     expect([showAverage(8.666), showAverage(880.44), showAverage(12345.6)]).toEqual(['8.67', '880.4', '12,346'])
-  })
-})
-
-describe('scale', () => {
-  it('always lands on exactly 100', () => {
-    const entries = (...points: number[]) => points.map((value, index) => ({ text: `A${index}`, value }))
-    expect(scale(entries(20, 19, 6, 5)).map((each) => each.value)).toEqual([40, 38, 12, 10])
-    for (const points of [[1, 1, 1], [7, 5, 3, 2, 2, 1], [29, 3], [13]]) expect(total(scale(entries(...points)))).toBe(100)
   })
 })
 
@@ -47,7 +38,7 @@ describe('parsePaste', () => {
     )
     expect(problems).toEqual([])
     expect(drafts.map((draft) => draft.format)).toEqual(['feud', 'feud', 'danger', 'danger', 'final', 'average', 'average', 'freestyle'])
-    expect(drafts[0]).toMatchObject({ entries: [{ text: 'Spock', value: 40 }, { value: 38 }, { value: 22 }] })
+    expect(drafts[0]).toMatchObject({ entries: [{ text: 'Spock', value: 20 }, { value: 19 }, { value: 11 }] })
     expect(drafts[2]).toMatchObject({ trap: true, entries: [{ value: 880, shown: '880+' }, { value: 217 }] })
     expect(drafts[3]).toMatchObject({ trap: false })
     expect(drafts[6]).toMatchObject({ text: 'How many Enterprises?', answer: { value: 1234 } })
@@ -60,11 +51,10 @@ describe('parsePaste', () => {
   })
 
   it('still reads the first version, three columns of Feud', () => {
-    const { drafts, problems, notes } = parsePaste('Question\tAnswer\tFans\nDesert island?\tRipley\t12\n\tSpock\t28\n\nToo fanatical?\tAll of them\t100\n')
+    const { drafts, problems } = parsePaste('Question\tAnswer\tFans\nDesert island?\tRipley\t12\n\tSpock\t28\n\nToo fanatical?\tAll of them\t100\n')
     expect(problems).toEqual([])
     expect(drafts.map((draft) => draft.format)).toEqual(['feud', 'feud'])
-    expect(drafts[0]).toMatchObject({ entries: [{ text: 'Spock', value: 70 }, { text: 'Ripley', value: 30 }] })
-    expect(notes[0]).toContain('added up to 40')
+    expect(drafts[0]).toMatchObject({ entries: [{ text: 'Spock', value: 28 }, { text: 'Ripley', value: 12 }] })
     expect(parsePaste('"Who, exactly?",Spock,60\n,"Khan, the first",40').drafts[0]).toMatchObject({ text: 'Who, exactly?', entries: [{}, { text: 'Khan, the first' }] })
   })
 
@@ -72,6 +62,7 @@ describe('parsePaste', () => {
     const problem = (text: string) => parsePaste(text).problems[0]
     expect(problem('Fued\tQ?\tA\t1')).toContain('"Fued"')
     expect(problem('Feud\tQ?\tSpock\tlots')).toContain('Row 1')
+    expect(problem('Feud\tQ?\tSpock\t2.5')).toContain('whole number')
     expect(problem('\t\tSpock\t4')).toContain('no question')
     expect(problem('Average\tHow many?\t\t')).toContain('needs a number')
     expect(problem('Danger\tWhich?\t\t')).toContain('no answers')

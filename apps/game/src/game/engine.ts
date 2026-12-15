@@ -91,6 +91,8 @@ export interface Table {
 interface Snapshot extends Table {
   buzzer: Buzzer | null
   seats: Record<string, string | null>
+  /** Everyone's place in the line-up. Missing from snapshots saved before people could be dragged around. */
+  order?: string[]
 }
 
 export interface Game extends Table {
@@ -110,7 +112,9 @@ export type Action =
   | { do: 'removeTeam'; teamId: string }
   | { do: 'score'; teamId: string; score: number }
   | { do: 'points'; teamId: string; points: number }
-  | { do: 'seat'; playerId: string; teamId: string | null }
+  | { do: 'moveTeam'; teamId: string; before: string | null }
+  /** With `before`, they also move ahead of that player, or to the end when it's null. */
+  | { do: 'seat'; playerId: string; teamId: string | null; before?: string | null }
   | { do: 'shuffle' }
   | { do: 'removePlayer'; playerId: string }
   | { do: 'items'; items: Item[] }
@@ -235,13 +239,14 @@ function snapshot(game: Game): Snapshot {
     history: game.history,
     buzzer: game.buzzer,
     seats: Object.fromEntries(game.players.map((player) => [player.id, player.teamId])),
+    order: game.players.map((player) => player.id),
   })
 }
 
 function undo(game: Game) {
   const before = game.undo.pop()
   if (!before) throw new RuleError('Nothing left to undo.')
-  const { seats, buzzer, ...table } = before
+  const { seats, order, buzzer, ...table } = before
   Object.assign(game, table)
   // Keep taps that came in since. Never bring back a buzzer nobody had pressed yet, or it would open with no warning.
   if (buzzer?.id === game.buzzer?.id) game.buzzer = game.buzzer && buzzer && { ...game.buzzer, up: buzzer.up }
@@ -251,7 +256,24 @@ function undo(game: Game) {
     if (seat !== undefined) player.teamId = seat
     if (player.teamId && !game.teams.some((candidate) => candidate.id === player.teamId)) player.teamId = null
   }
+  if (order) {
+    // Anyone who joined since goes last.
+    const place = ({ id }: Player) => (order.includes(id) ? order.indexOf(id) : order.length)
+    game.players.sort((a, b) => place(a) - place(b))
+  }
 }
+
+/** Moves one thing ahead of another, or to the end. */
+function moveBefore<T extends { id: string }>(list: T[], thing: T, before: string | null): T[] {
+  if (before === thing.id) return list
+  const rest = list.filter((each) => each !== thing)
+  const at = rest.findIndex((each) => each.id === before)
+  rest.splice(at < 0 ? rest.length : at, 0, thing)
+  return rest
+}
+
+/** Teams in the order the host put them, which is left to right on the big screen. */
+const inOrder = (game: Game, ids: string[]) => game.teams.filter((each) => ids.includes(each.id)).map((each) => each.id)
 
 /** Runs one thing the host tapped. Throws a RuleError when it can't be done. */
 export function act(game: Game, action: Action, now: number, newId: NewId, random: Random = Math.random): Effect[] {
@@ -298,6 +320,11 @@ function run(game: Game, action: Action, now: number, newId: NewId, random: Rand
       return []
     }
 
+    case 'moveTeam':
+      game.teams = moveBefore(game.teams, team(game, action.teamId), action.before)
+      if (game.round) game.round.teams = inOrder(game, game.round.teams)
+      return []
+
     case 'score':
       setScore(team(game, action.teamId), action.score)
       return []
@@ -312,6 +339,7 @@ function run(game: Game, action: Action, now: number, newId: NewId, random: Rand
       const player = game.players.find((candidate) => candidate.id === action.playerId)
       if (!player) throw new RuleError('That person has gone.')
       player.teamId = action.teamId === null ? null : team(game, action.teamId).id
+      if (action.before !== undefined) game.players = moveBefore(game.players, player, action.before)
       return []
     }
 
@@ -344,7 +372,7 @@ function run(game: Game, action: Action, now: number, newId: NewId, random: Rand
         game.history.push({ itemId: item.id, format: 'final', teams: [] })
         return [{ kind: 'final' }]
       }
-      const teams = [...new Set(action.teams)].map((id) => team(game, id).id)
+      const teams = inOrder(game, action.teams.map((id) => team(game, id).id))
       if (!teams.length) throw new RuleError('Pick at least one team.')
       lower(game)
       const format = FORMATS[item.format]

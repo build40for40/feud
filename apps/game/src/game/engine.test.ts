@@ -138,9 +138,29 @@ describe('feud', () => {
     expect(score(ids[2]!)).toBe(40)
   })
 
-  it("won't save a board that doesn't add up", () => {
-    const { go } = setUp()
-    expect(() => go({ do: 'items', items: [{ id: 'x', format: 'feud', text: 'Q', entries: [{ text: 'A', value: 60 }] }] })).toThrow('adds up to 60')
+  it('takes whatever points the host wrote, and banks them as they are', () => {
+    const { go, start, move, score, a } = setUp()
+    const entries = [{ text: 'A', value: 31 }, { text: 'B', value: 19 }]
+    go({ do: 'items', items: [{ id: 'x', format: 'feud', text: 'Q', entries }] })
+    start('x')
+    move({ kind: 'reveal', index: 0 })
+    move({ kind: 'reveal', index: 1 })
+    move({ kind: 'award', teamId: a })
+    expect(score(a)).toBe(50)
+    expect(() => go({ do: 'items', items: [{ id: 'x', format: 'feud', text: 'Q', entries: [{ text: 'A', value: 1.5 }] }] })).toThrow('whole number')
+  })
+
+  it('lets the host pick the number of strikes, up or down', () => {
+    const { game, start, move, a } = setUp()
+    start('feud')
+    expect(move({ kind: 'strike', count: 3 })).toEqual([{ kind: 'strike', count: 1 }])
+    move({ kind: 'play', teamId: a })
+    expect(move({ kind: 'strike', count: 2 })).toEqual([{ kind: 'strike', count: 2 }])
+    move({ kind: 'strike', count: 1 })
+    expect(game.round!.state).toMatchObject({ stage: 'play', strikes: 1 })
+    expect(() => move({ kind: 'strike', count: 4 })).toThrow(RuleError)
+    move({ kind: 'strike', count: 3 })
+    expect(game.round!.state).toMatchObject({ stage: 'steal', strikes: 3 })
   })
 
   it('keeps hidden answers away from everyone but the host', () => {
@@ -316,6 +336,34 @@ describe('teams', () => {
     go({ do: 'shuffle' })
     const sizes = game.teams.map((team) => game.players.filter((player) => player.teamId === team.id).length)
     expect(sizes.sort()).toEqual([1, 1, 2])
+  })
+
+  it('moves people within and between teams, and puts them back on undo', () => {
+    const { game, go, a, b } = setUp()
+    const names = (id: string) => game.players.filter((player) => player.teamId === id).map((player) => player.id).join()
+    expect([names(a), names(b)]).toEqual(['ann,cy', 'bo,di'])
+    go({ do: 'seat', playerId: 'cy', teamId: a, before: 'ann' })
+    expect(names(a)).toBe('cy,ann')
+    go({ do: 'seat', playerId: 'ann', teamId: b, before: 'di' })
+    expect([names(a), names(b)]).toEqual(['cy', 'bo,ann,di'])
+    go({ do: 'seat', playerId: 'bo', teamId: b, before: null })
+    expect(names(b)).toBe('ann,di,bo')
+    join(game, 'eve', 'eve')
+    for (let i = 0; i < 3; i++) go({ do: 'undo' })
+    expect([names(a), names(b)]).toEqual(['ann,cy', 'bo,di'])
+    expect(game.players[4]!.id).toBe('eve')
+  })
+
+  it('puts teams on the big screen in the order the host chose, even mid round', () => {
+    const { game, go, start, ids } = setUp(3)
+    const [a, b, c] = ids as [string, string, string]
+    go({ do: 'moveTeam', teamId: c, before: a })
+    start('feud', [a, c])
+    expect(game.round!.teams).toEqual([c, a])
+    go({ do: 'moveTeam', teamId: c, before: null })
+    expect([game.teams.map((team) => team.id), game.round!.teams]).toEqual([[a, b, c], [a, c]])
+    go({ do: 'undo' })
+    expect(game.round!.teams).toEqual([c, a])
   })
 
   it('frees the players of a removed team, and puts them back on undo', () => {
