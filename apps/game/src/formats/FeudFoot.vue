@@ -19,13 +19,10 @@ const status = computed(() => {
 </script>
 
 <template>
-  <p class="bank"><strong>{{ data.bank }}</strong> in the bank</p>
   <p v-if="data.strikes && data.stage !== 'over'" class="marks" :aria-label="`${data.strikes} strikes`"><BigX :count="data.strikes" /></p>
   <p class="how">{{ status }}</p>
 </template>
 
 <style scoped>
-.bank { display: flex; align-items: center; gap: 0.5em; }
-.bank strong { font: 800 calc(4.2 * var(--u)) / 1 var(--body); }
-.marks { display: flex; gap: calc(0.5 * var(--u)); --size: calc(3.6 * var(--u)); }
+.marks { display: flex; gap: calc(0.5 * var(--u)); --size: calc(3 * var(--u)); }
 </style>

@@ -253,7 +253,7 @@ header { display: flex; justify-content: space-between; align-items: center; gap
 .you { font-size: 1.25rem; font-weight: 700; }
 .name { width: 100%; height: min(22dvh, 180px); }
 .mates { font-size: 1.1rem; font-weight: 600; max-width: 22rem; }
-.question { margin-top: 14px; padding: 14px 16px; border-radius: 8px; background: var(--paper); font: 400 1.5rem/1.2 var(--display); text-align: center; min-height: 5.2rem; display: grid; place-content: center; }
+.question { margin-top: 14px; padding: 14px 16px; border-radius: 8px; background: var(--paper); font: 750 1.4rem/1.2 var(--body); text-align: center; min-height: 5.2rem; display: grid; place-content: center; }
 .question.small { font-size: 1.15rem; min-height: 0; }
 .hint { margin-top: 12px; text-align: center; font-size: 0.95rem; font-weight: 600; }
 .lit .hint { color: #fff; text-shadow: 0 1px 8px rgb(0 0 0 / 0.75); }
@@ -266,7 +266,7 @@ header { display: flex; justify-content: space-between; align-items: center; gap
   border: 12px solid var(--paper);
   background: #56555c;
   color: #fff;
-  font: 400 clamp(2.2rem, 13vw, 3.6rem)/1 var(--display);
+  font: 800 clamp(2.2rem, 13vw, 3.6rem)/1 var(--body);
   box-shadow: 0 14px 0 rgb(0 0 0 / 0.45);
   touch-action: none;
   user-select: none;

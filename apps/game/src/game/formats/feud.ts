@@ -15,6 +15,10 @@ export interface FeudState {
   bank: number
   strikes: number
   winner: string | null
+  /** Every answer given in the face-off, in order. Null is a miss. Missing from rounds saved before this was kept. */
+  tries?: (number | null)[]
+  /** How the steal went, once they've had their guess. */
+  steal?: 'hit' | 'miss'
 }
 
 export type FeudMove =
@@ -24,7 +28,7 @@ export type FeudMove =
   | { kind: 'strike'; count?: number }
   | { kind: 'award'; teamId: string | null }
 
-export interface FeudView extends Omit<FeudState, 'revealed'> {
+export interface FeudView extends Omit<FeudState, 'revealed' | 'tries' | 'steal'> {
   board: (Entry | null)[]
 }
 
@@ -52,7 +56,7 @@ export const feud: Format<FeudItem, FeudState, FeudMove, FeudView> = {
     return { ...base, format: 'feud', entries: rank(entries) }
   },
 
-  start: () => ({ stage: 'faceoff', revealed: [], bank: 0, strikes: 0, winner: null }),
+  start: () => ({ stage: 'faceoff', revealed: [], bank: 0, strikes: 0, winner: null, tries: [] }),
 
   move({ item, state, teams, setControl, addScore }, move) {
     switch (move.kind) {
@@ -61,18 +65,23 @@ export const feud: Format<FeudItem, FeudState, FeudMove, FeudView> = {
         setControl(move.teamId)
         state.stage = 'play'
         state.strikes = 0
+        delete state.steal
         return []
       case 'reveal': {
         const entry = item.entries[move.index]
         if (!entry) throw new RuleError("That answer isn't on the board.")
         if (state.revealed.includes(move.index)) throw new RuleError("That one's already up.")
         state.revealed.push(move.index)
+        if (state.stage === 'faceoff') (state.tries ??= []).push(move.index)
+        if (state.stage === 'steal') state.steal ??= 'hit'
         // Once the points are given out, the rest of the board is only for show.
         if (state.stage !== 'over') state.bank += entry.value
         return [{ kind: 'reveal' }]
       }
       case 'strike':
         // Only the team playing the board collects strikes. Any other miss is one big X.
+        if (state.stage === 'faceoff') (state.tries ??= []).push(null)
+        if (state.stage === 'steal') state.steal ??= 'miss'
         if (state.stage !== 'play') return [{ kind: 'strike', count: 1 }]
         if (move.count !== undefined && ![1, 2, 3].includes(move.count)) throw new RuleError("That's not a number of strikes.")
         state.strikes = move.count ?? Math.min(MAX_STRIKES, state.strikes + 1)
@@ -92,8 +101,8 @@ export const feud: Format<FeudItem, FeudState, FeudMove, FeudView> = {
     }
   },
 
-  view({ item, state: { revealed, ...rest } }) {
-    return { ...rest, board: item.entries.map((entry, index) => (revealed.includes(index) ? entry : null)) }
+  view({ item, state: { stage, revealed, bank, strikes, winner } }) {
+    return { stage, bank, strikes, winner, board: item.entries.map((entry, index) => (revealed.includes(index) ? entry : null)) }
   },
 
   lead({ state, teams, control }) {

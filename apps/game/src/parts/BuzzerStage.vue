@@ -34,12 +34,12 @@ const order = computed(() =>
 
 <style scoped>
 .count, .open { display: grid; place-items: center; min-height: 0; }
-.count span { display: grid; place-items: center; height: min(100%, calc(25 * var(--u))); aspect-ratio: 1; border-radius: 50%; background: var(--paper); color: var(--ink); font: 800 calc(16 * var(--u)) / 1 var(--body); animation: thump 0.95s ease-out; }
-.open { color: #fff; font: 400 calc(13 * var(--u)) / 1 var(--display); text-shadow: 0 0 calc(2 * var(--u)) rgb(0 0 0 / 0.7); }
+.count span { display: grid; place-items: center; height: min(100%, calc(25 * var(--u))); aspect-ratio: 1; border-radius: 50%; border: calc(1 * var(--u)) dotted var(--bulb); color: #fff; font: 800 calc(16 * var(--u)) / 1 var(--body); animation: thump 0.95s ease-out; }
+.open { color: var(--bulb); font: 800 calc(13 * var(--u)) / 1 var(--body); }
 @keyframes thump { from { transform: scale(1.35); } 35% { transform: scale(1); } }
 .order { display: grid; align-content: center; gap: calc(1 * var(--u)); width: 100%; }
-.order li { display: flex; align-items: center; gap: calc(1.6 * var(--u)); padding: calc(1 * var(--u)) calc(2 * var(--u)); border-radius: calc(0.7 * var(--u)); background: var(--ink); color: var(--paper); font-size: calc(2.6 * var(--u)); font-weight: 750; animation: land 0.4s backwards; animation-delay: calc(var(--n) * 0.12s); }
-.order .winner { background: var(--paper); color: var(--ink); font-size: calc(4.6 * var(--u)); padding-block: calc(1.8 * var(--u)); }
+.order li { display: flex; align-items: center; gap: calc(1.6 * var(--u)); padding: calc(1 * var(--u)) calc(2 * var(--u)); border-radius: calc(0.7 * var(--u)); border: calc(0.22 * var(--u)) solid var(--edge); background: linear-gradient(var(--panel), var(--panel-low)); color: #fff; font-size: calc(2.6 * var(--u)); font-weight: 750; animation: land 0.4s backwards; animation-delay: calc(var(--n) * 0.12s); }
+.order .winner { background: var(--bulb); border-color: #fff; color: var(--glass); font-size: calc(4.6 * var(--u)); padding-block: calc(1.8 * var(--u)); }
 .order.long { grid-template-columns: 1fr 1fr; gap: calc(0.5 * var(--u)); }
 .order.long li { font-size: calc(1.6 * var(--u)); padding-block: calc(0.25 * var(--u)); }
 .order.long .winner { grid-column: 1 / -1; font-size: calc(3 * var(--u)); }

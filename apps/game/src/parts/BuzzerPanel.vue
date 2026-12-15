@@ -1,22 +1,14 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 
-import { chip, teamOf } from '../formats/remote'
+import { fairPick } from '../formats/cue'
+import { chip } from '../formats/remote'
 import type { RemoteProps } from '../formats/remote'
+import PickPeople from './PickPeople.vue'
 
 const props = defineProps<RemoteProps & { now: number }>()
 
-const teams = computed(() => props.view.teams.filter((team) => !props.view.round || props.view.round.teams.includes(team.id)))
-const on = (id: string) => props.view.players.filter((player) => player.teamId === id)
-/** One from each team: whoever is here and has had the fewest goes. */
-const fair = () =>
-  teams.value.flatMap(({ id }) => {
-    const [first] = [...on(id)].sort((a, b) => Number(b.online) - Number(a.online) || a.turns - b.turns)
-    return first ? [first.id] : []
-  })
-const picked = ref<string[]>(fair())
-const toggle = (id: string) => (picked.value = picked.value.includes(id) ? picked.value.filter((each) => each !== id) : [...picked.value, id])
-const everyone = () => (picked.value = teams.value.flatMap(({ id }) => on(id).map((player) => player.id)))
+const picked = ref<string[]>(fairPick(props.view))
 
 const buzzer = computed(() => props.view.buzzer)
 const counting = computed(() => !!buzzer.value?.up && props.now < buzzer.value.openAt)
@@ -39,23 +31,13 @@ const order = computed(() =>
       </div>
     </template>
     <template v-if="!buzzer?.up">
-      <fieldset v-for="team in teams" :key="team.id">
-        <legend>{{ teamOf(view, team.id)?.name }}</legend>
-        <div class="chips">
-          <button v-for="player in on(team.id)" :key="player.id" class="btn" :aria-pressed="picked.includes(player.id)" :style="picked.includes(player.id) ? chip(view, team.id) : {}" @click="toggle(player.id)">{{ player.name }}{{ player.online ? '' : ' (offline)' }}</button>
-          <p v-if="!on(team.id).length" class="soft">Nobody on this team.</p>
-        </div>
-      </fieldset>
-      <div class="row">
-        <button class="btn main grow" :disabled="!picked.length" @click="act({ do: 'arm', contestants: picked })">Start the countdown</button>
-        <button class="btn quiet" @click="everyone">Pick everyone</button>
-      </div>
+      <PickPeople v-model="picked" :view="view" />
+      <button class="btn main" :disabled="!picked.length" @click="act({ do: 'arm', contestants: picked })">Start the countdown</button>
     </template>
   </div>
 </template>
 
 <style scoped>
-.grow { flex: 1; }
 .order li { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; font-size: 1.15rem; }
 .order b { padding: 4px 12px; border-radius: 8px; background: var(--ink); color: var(--paper); }
 </style>

@@ -5,11 +5,12 @@ import { computed, ref, watch } from 'vue'
 import { BOARDS } from './formats/boards'
 import { leaders } from './game/engine'
 import type { Effect, Team } from './game/engine'
-import Backdrop from './parts/Backdrop.vue'
 import BigX from './parts/BigX.vue'
 import BuzzerStage from './parts/BuzzerStage.vue'
 import Logo from './parts/Logo.vue'
-import TeamName from './parts/TeamName.vue'
+import Marquee from './parts/Marquee.vue'
+import Podium from './parts/Podium.vue'
+import { STYLES } from './game/styles'
 import { base, links, useRoom } from './room'
 import { soundOn, sounds, unlockSound } from './sounds'
 
@@ -70,107 +71,80 @@ const lead = computed(() => {
   const first = players.value.find((player) => player.id === buzzer.value?.buzzes[0]?.playerId)
   return (buzzer.value?.settled && first?.teamId) || round.value?.lead || null
 })
-/** Where the seam between two teams sits. It leans away from whoever is in charge. */
-const seam = computed(() => {
-  if (playing.value.length < 2) return 100
-  return lead.value === playing.value[0]!.id ? 82 : lead.value === playing.value[1]!.id ? 18 : 50
+/** The spotlights take the colours of the first and last team on stage. */
+const beams = computed(() => {
+  const all = playing.value.length ? playing.value : view.value?.scene === 'winner' ? winners.value : teams.value
+  const color = (team: Team | undefined) => (team ? STYLES[team.style].solid : 'transparent')
+  return { '--left': color(all[0]), '--right': color(all[all.length - 1]) }
 })
+const title = computed(() => {
+  const scene = view.value?.scene
+  if (scene === 'final') return view.value!.finalText
+  if (scene === 'winner') return winners.value.length > 1 ? "It's a draw!" : 'Your champions!'
+  return scene === 'scores' ? 'The scores so far' : 'Fan Feud'
+})
+const standing = computed(() => (view.value?.scene === 'lobby' ? teams.value : view.value?.scene === 'winner' ? winners.value : ranked.value))
 </script>
 
 <template>
   <main v-if="gone || !view" class="stage note"><h1>{{ gone || 'Connecting.' }}</h1></main>
 
-  <main v-else class="stage">
-    <!-- Between rounds, every team is a full-height column. -->
-    <template v-if="view.scene !== 'round' && view.scene !== 'winner'">
-      <h1 v-if="view.scene === 'final'" class="final">{{ view.finalText }}</h1>
-      <section :class="['columns', { tight: view.scene === 'final' }]">
-        <div v-for="team in view.scene === 'lobby' ? teams : ranked" :key="team.id" class="column">
-          <Backdrop :look="team.style" />
-          <div class="column-name"><TeamName :name="team.name" :look="team.style" stack /></div>
-          <p v-if="view.scene !== 'lobby' || team.score" :key="team.score" class="big-score">{{ team.score }}</p>
-          <TransitionGroup tag="ul" name="pop" :class="['people', { many: on(team).length > (view.scene === 'final' ? 3 : 6) }]">
+  <main v-else class="stage" :style="beams">
+    <!-- Between rounds: the sign, and every team on its podium. -->
+    <template v-if="view.scene !== 'round'">
+      <header class="sign"><Marquee :text="title" big /></header>
+      <section :class="['line', view.scene, { packed: standing.length > 4 }]">
+        <Podium v-for="team in standing" :key="team.id" :team="team" :score="view.scene !== 'lobby' || !!team.score">
+          <TransitionGroup tag="ul" name="pop" :class="['people', { many: on(team).length > (view.scene === 'lobby' && standing.length < 5 ? 5 : 3) }]">
             <li v-for="player in on(team)" :key="player.id" :class="{ off: !player.online }">{{ player.name }}</li>
           </TransitionGroup>
-        </div>
+        </Podium>
       </section>
-      <footer class="base">
-        <template v-if="view.scene === 'lobby'">
-          <div class="qr" aria-hidden="true" v-html="qr" />
-          <p class="how">Join on your phone at <strong>{{ joinAt }}</strong></p>
-          <p class="code"><span class="sr">Room code </span>{{ code }}</p>
-          <TransitionGroup v-if="waiting.length" tag="ul" name="pop" class="waiting" aria-label="Waiting for a team">
-            <li v-for="player in waiting" :key="player.id">{{ player.name }}</li>
-          </TransitionGroup>
-        </template>
-        <p v-else class="how scores-title">{{ view.scene === 'final' ? 'Going into the final' : 'The scores so far' }}</p>
+      <footer v-if="view.scene === 'lobby'" class="base join">
+        <div class="qr" aria-hidden="true" v-html="qr" />
+        <p>Playing? Join on your phone at <strong>{{ joinAt }}</strong></p>
+        <p class="code"><span class="sr">Room code </span>{{ code }}</p>
+        <TransitionGroup v-if="waiting.length" tag="ul" name="pop" class="waiting" aria-label="Waiting for a team">
+          <li v-for="player in waiting" :key="player.id">{{ player.name }}</li>
+        </TransitionGroup>
         <Logo class="brand" />
       </footer>
+      <footer v-else class="base"><p>{{ view.scene === 'winner' ? 'Thanks for playing' : 'Fan Feud' }}</p><Logo class="brand" /></footer>
     </template>
 
-    <!-- The winner. -->
-    <template v-else-if="view.scene === 'winner'">
-      <section class="columns">
-        <div v-for="team in winners" :key="team.id" class="column champion">
-          <Backdrop :look="team.style" />
-          <p class="crown">{{ winners.length > 1 ? "It's a draw" : 'Your champions' }}</p>
-          <div class="champion-name"><TeamName :name="team.name" :look="team.style" :stack="winners.length > 1" /></div>
-          <p class="big-score">{{ team.score }} points</p>
-          <p class="roll">{{ on(team).map((player) => player.name).join(', ') }}</p>
-        </div>
-      </section>
-      <footer class="base"><p class="how scores-title">Thanks for playing</p><Logo class="brand" /></footer>
-    </template>
-
-    <!-- A round. Two teams split the stage down a seam, more than two share it in columns. -->
+    <!-- A round: the board in the middle, with a podium each side for two teams or a row underneath for more. -->
     <template v-else-if="round && playing.length">
-      <template v-if="pair">
-        <div class="half"><Backdrop :look="playing[0]!.style" /></div>
-        <div v-if="playing[1]" class="half second" :style="{ '--seam': `${seam}%` }"><Backdrop :look="playing[1].style" /></div>
+      <template v-if="!shown && !buzzing">
+        <header class="sign"><Marquee :text="`Round ${round.number}: ${round.label}`" big /></header>
+        <section :class="['line', 'versus', { packed: playing.length > 4 }]">
+          <template v-for="(team, index) in playing" :key="team.id">
+            <p v-if="index === 1 && pair" class="vs">vs</p>
+            <Podium class="enter" :style="{ '--n': index }" :team="team" score />
+          </template>
+        </section>
       </template>
-      <div v-else class="half strips">
-        <div v-for="team in playing" :key="team.id" :class="['strip', { lead: lead === team.id }]"><Backdrop :look="team.style" /></div>
-      </div>
-
-      <section v-if="!shown && !buzzing" :class="['splash', { solo: playing.length === 1, crowd: !pair }]" :style="{ '--teams': playing.length }">
-        <template v-for="(team, index) in playing" :key="team.id">
-          <p v-if="index === 1 && pair" class="versus">vs</p>
-          <div class="splash-name" :style="{ '--n': index }"><TeamName :name="team.name" :look="team.style" stack /></div>
-        </template>
-        <p class="round-title">Round {{ round.number }}: {{ round.label }}</p>
-      </section>
 
       <section v-else :class="['play', { crowd: !pair }]">
-        <h1 v-if="!questionUp" class="question">{{ buzzing && countdown > 0 ? 'Buzzers ready' : round.label }}</h1>
-        <h1 v-else-if="!ui!.ownTitle" class="question">{{ round.question }}</h1>
-
-        <div v-if="pair" :class="['side', { boss: lead === playing[0]!.id && playing[1] }]">
-          <div class="side-name"><TeamName :name="playing[0]!.name" :look="playing[0]!.style" stack /></div>
-          <p :key="playing[0]!.score" class="side-score">{{ playing[0]!.score }}</p>
-        </div>
-        <div class="centre">
-          <BuzzerStage v-if="buzzing" :view="view" :countdown="countdown" />
-          <component :is="ui!.board" v-else-if="questionUp && round.data" :view="view" />
-        </div>
-        <template v-if="pair">
-          <div v-if="playing[1]" :class="['side', { boss: lead === playing[1].id }]">
-            <div class="side-name"><TeamName :name="playing[1].name" :look="playing[1].style" stack /></div>
-            <p :key="playing[1].score" class="side-score">{{ playing[1].score }}</p>
+        <h1 class="question" :style="{ '--long': Math.max(1, Math.sqrt((questionUp ? (round.question ?? '').length : 1) / 56)) }">{{ !questionUp ? (buzzing && countdown > 0 ? 'Buzzers ready' : round.label) : ui!.ownTitle ? round.label : round.question }}</h1>
+        <Podium v-if="pair" class="side" :team="playing[0]!" score :lead="lead === playing[0]!.id && !!playing[1]" :dim="!!lead && lead !== playing[0]!.id" />
+        <div :class="['set', { banked: ui!.bank && round.data && questionUp }]">
+          <p v-if="ui!.bank && round.data && questionUp" class="bank"><component :is="ui!.bank" :view="view" /></p>
+          <div class="glass">
+            <BuzzerStage v-if="buzzing" :view="view" :countdown="countdown" />
+            <component :is="ui!.board" v-else-if="questionUp && round.data" :view="view" />
           </div>
-          <div v-else class="side" />
-        </template>
-        <ul v-else class="table">
-          <li v-for="team in playing" :key="team.id" :class="{ lead: lead === team.id }">
-            <div class="table-name"><TeamName :name="team.name" :look="team.style" /></div>
-            <p :key="team.score" class="table-score">{{ team.score }}</p>
-          </li>
-        </ul>
+        </div>
+        <Podium v-if="pair && playing[1]" class="side" :team="playing[1]" score :lead="lead === playing[1].id" :dim="!!lead && lead !== playing[1].id" />
+        <div v-if="!pair" class="table">
+          <Podium v-for="team in playing" :key="team.id" :team="team" score low :lead="lead === team.id" :dim="!!lead && lead !== team.id" />
+        </div>
       </section>
 
-      <footer v-if="shown || buzzing" class="base">
-        <p v-if="buzzer && !buzzer.settled" class="how">On the buzzers: <strong>{{ up.length > 4 ? `${up.length} players` : up.join(', ') }}</strong></p>
+      <footer class="base">
+        <p v-if="!shown && !buzzing">{{ playing.length > 2 ? 'Everyone plays' : 'Teams, take your places' }}</p>
+        <p v-else-if="buzzer && !buzzer.settled">On the buzzers: <strong>{{ up.length > 4 ? `${up.length} players` : up.join(', ') }}</strong></p>
         <component :is="ui!.foot" v-else-if="ui!.foot && round.data" :view="view" />
-        <p v-else class="how">Round {{ round.number }}: {{ round.label }}</p>
+        <p v-else>Round {{ round.number }}: {{ round.label }}</p>
         <ul class="others"><li v-for="team in others" :key="team.id">{{ team.name }} <strong>{{ team.score }}</strong></li></ul>
         <Logo class="brand" />
       </footer>
@@ -189,144 +163,78 @@ const seam = computed(() => {
 /* One unit that follows whichever side of the window is tighter, so the stage fits any shared tab. */
 .stage {
   --u: min(1vw, 1.7778vh);
+  --night: #0c0a2c;
+  --hull: #2a2478;
+  --glass: #07061c;
+  --panel: #2a50ea;
+  --panel-low: #1730a8;
+  --edge: #8fa6ff;
+  --bulb: #ffd05c;
   position: relative;
   isolation: isolate;
   height: 100dvh;
   overflow: hidden;
   display: flex;
   flex-direction: column;
-  background: var(--ink);
+  background: var(--night);
+  color: #fff;
   font-size: calc(1.5 * var(--u));
 }
-.note { color: var(--paper); align-items: center; justify-content: center; font-size: 2rem; padding: 20px; text-align: center; }
+/* Two spotlights in the teams' colours, and the floor they land on. */
+.stage::before, .stage::after { content: ''; position: absolute; inset: 0; z-index: -1; }
+.stage::before {
+  background:
+    conic-gradient(from 142deg at 22% -12%, transparent, var(--left) 14deg, transparent 34deg),
+    conic-gradient(from 184deg at 78% -12%, transparent, var(--right) 20deg, transparent 34deg);
+  opacity: 0.75;
+}
+.stage::after { top: auto; height: 34%; background: radial-gradient(60% 100% at 50% 100%, #4a3fd0, transparent); }
+.note { align-items: center; justify-content: center; font-size: 2rem; padding: 20px; text-align: center; }
 strong { font-weight: 800; }
 
-.columns { flex: 1; display: flex; min-height: 0; }
-.column {
-  position: relative;
-  flex: 1 1 0;
-  min-width: 0;
-  overflow: hidden;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: calc(1.2 * var(--u));
-  padding: calc(2.4 * var(--u)) calc(1.4 * var(--u));
-  color: #fff;
-}
-.column > :not(.backdrop) { position: relative; }
-.column-name { width: 100%; height: calc(15 * var(--u)); flex: none; }
-.tight .column { gap: calc(0.8 * var(--u)); padding-block: calc(1.4 * var(--u)); }
-.tight .column-name { height: calc(8 * var(--u)); }
-.tight .people { gap: calc(0.4 * var(--u)); }
-.tight .people li { font-size: calc(1.5 * var(--u)); }
-.big-score, .side-score, .table-score { animation: bump 0.45s cubic-bezier(0.2, 1.8, 0.4, 1); }
-@keyframes bump { from { transform: scale(1.6); } }
-.big-score { font: 800 calc(5.4 * var(--u)) / 1 var(--body); text-shadow: 0 calc(0.2 * var(--u)) calc(1.4 * var(--u)) rgb(0 0 0 / 0.6); }
-.people { display: grid; gap: calc(0.6 * var(--u)); width: 100%; justify-items: center; align-content: start; }
-.people.many { grid-template-columns: 1fr 1fr; }
-.people li, .waiting li {
-  max-width: 100%;
-  padding: calc(0.35 * var(--u)) calc(1.1 * var(--u));
-  border-radius: calc(0.5 * var(--u));
-  background: var(--paper);
-  color: var(--ink);
-  font-size: calc(1.75 * var(--u));
-  font-weight: 700;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.people .off { opacity: 0.55; }
+.sign { flex: none; padding: calc(2.2 * var(--u)) calc(2 * var(--u)) 0; }
+.line { flex: 1; min-height: 0; display: flex; justify-content: center; align-items: stretch; gap: calc(2 * var(--u)); padding: calc(2.2 * var(--u)) calc(3 * var(--u)) calc(1.8 * var(--u)); }
+.line > .podium { flex: 1 1 0; max-width: calc(30 * var(--u)); }
+.packed { gap: calc(1 * var(--u)); padding-inline: calc(1.6 * var(--u)); }
+.winner > .podium { max-width: calc(56 * var(--u)); background: var(--bulb); box-shadow: 0 0 calc(5 * var(--u)) var(--bulb); }
+.versus > .podium { max-width: calc(36 * var(--u)); }
+.vs { align-self: center; flex: none; display: grid; place-items: center; width: calc(9 * var(--u)); aspect-ratio: 1; border-radius: 50%; background: var(--bulb); color: var(--glass); font: 800 calc(4 * var(--u)) / 1 var(--body); }
+.enter { animation: land 0.55s cubic-bezier(0.2, 1.4, 0.4, 1) backwards; animation-delay: calc(var(--n) * 0.13s); }
+@keyframes land { from { transform: scale(1.4); opacity: 0; } }
+.people { display: flex; flex-wrap: wrap; justify-content: center; align-content: center; gap: calc(0.5 * var(--u)); width: 100%; margin-bottom: auto; }
+.people li, .waiting li { max-width: 100%; padding: calc(0.3 * var(--u)) calc(1 * var(--u)); border-radius: calc(0.5 * var(--u)); background: var(--glass); color: #fff; font-size: calc(1.8 * var(--u)); font-weight: 700; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.people.many li { font-size: calc(1.45 * var(--u)); padding-inline: calc(0.7 * var(--u)); }
+.people .off { opacity: 0.6; }
 .pop-enter-active { transition: transform 0.35s cubic-bezier(0.2, 1.8, 0.4, 1); }
 .pop-enter-from { transform: scale(0.3); }
 
-.final { flex: none; padding: calc(2 * var(--u)) calc(3 * var(--u)) calc(2.6 * var(--u)); background: var(--ink); color: var(--paper); text-align: center; font-size: calc(11 * var(--u)); line-height: 1; animation: arrive 1.9s cubic-bezier(0.2, 0.9, 0.2, 1); }
-@keyframes arrive { from { transform: scale(2.6); opacity: 0; } 60% { opacity: 1; } }
-
-.base {
-  position: relative;
-  z-index: 3;
-  flex: none;
-  min-height: calc(6.4 * var(--u));
-  display: flex;
-  align-items: center;
-  gap: calc(2 * var(--u));
-  padding: calc(0.8 * var(--u)) calc(2 * var(--u));
-  background: var(--paper);
-  color: var(--ink);
-  font-size: calc(1.9 * var(--u));
-}
-.base .brand { width: calc(12 * var(--u)); margin-left: auto; flex: none; }
-.qr { width: calc(9.5 * var(--u)); flex: none; }
+.base { position: relative; z-index: 3; flex: none; min-height: calc(5 * var(--u)); display: flex; align-items: center; gap: calc(2 * var(--u)); padding: calc(0.6 * var(--u)) calc(2 * var(--u)); background: var(--glass); font-size: calc(1.9 * var(--u)); font-weight: 600; }
+.base .brand { width: calc(11 * var(--u)); margin-left: auto; flex: none; }
+.join { font-size: calc(2.1 * var(--u)); }
+.qr { width: calc(9.5 * var(--u)); flex: none; padding: calc(0.3 * var(--u)); border-radius: calc(0.5 * var(--u)); background: #fff; }
 .qr :deep(svg) { display: block; width: 100%; height: auto; }
-.scores-title { font-family: var(--display); font-size: calc(2.8 * var(--u)); }
-.code { font-size: calc(6.4 * var(--u)); line-height: 1; font-weight: 800; letter-spacing: 0.08em; }
+.code { color: var(--bulb); font-size: calc(6.4 * var(--u)); line-height: 1; font-weight: 800; letter-spacing: 0.08em; }
 .waiting { display: flex; flex-wrap: wrap; gap: calc(0.5 * var(--u)); max-height: calc(9 * var(--u)); overflow: hidden; }
-.waiting li { background: var(--ink); color: var(--paper); font-size: calc(1.4 * var(--u)); }
-
-.champion { justify-content: center; text-align: center; }
-.champion-name { width: 100%; height: calc(22 * var(--u)); }
-.crown { font: 400 calc(3.4 * var(--u)) / 1 var(--display); text-shadow: 0 0 calc(1.4 * var(--u)) rgb(0 0 0 / 0.6); }
-.roll { font-size: calc(2.2 * var(--u)); font-weight: 700; max-width: 40em; text-shadow: 0 0 calc(1 * var(--u)) rgb(0 0 0 / 0.8); }
-
-/* The teams light the whole stage, and the light moves with the game. */
-.half { position: absolute; inset: 0; z-index: 0; }
-@property --seam { syntax: '<percentage>'; inherits: true; initial-value: 50%; }
-.second { clip-path: polygon(calc(var(--seam) + 5%) 0, 110% 0, 110% 100%, calc(var(--seam) - 5%) 100%); transition: --seam 0.7s cubic-bezier(0.7, 0, 0.2, 1); }
-.strips { display: flex; }
-.strip { position: relative; flex: 1 1 0; overflow: hidden; transition: flex-grow 0.7s cubic-bezier(0.7, 0, 0.2, 1); }
-.strip.lead { flex-grow: 5; }
-
-.splash { position: relative; z-index: 1; flex: 1; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; padding: calc(3 * var(--u)); gap: calc(2 * var(--u)); }
-.splash.solo { grid-template-columns: 1fr; }
-.splash.crowd { grid-template-columns: repeat(var(--teams), minmax(0, 1fr)); padding-inline: 0; gap: 0; }
-.splash-name { height: calc(26 * var(--u)); min-width: 0; padding: 0 calc(1 * var(--u)); animation: land 0.55s cubic-bezier(0.2, 1.4, 0.4, 1) backwards; animation-delay: calc(var(--n) * 0.13s); }
-@keyframes land { from { transform: scale(1.5); opacity: 0; } }
-.versus { display: grid; place-items: center; width: calc(9 * var(--u)); aspect-ratio: 1; border-radius: 50%; background: var(--paper); color: var(--ink); font: 400 calc(4.2 * var(--u)) / 1 var(--display); }
-.round-title { position: absolute; inset: auto 0 calc(4 * var(--u)); width: fit-content; margin: 0 auto; padding: calc(0.6 * var(--u)) calc(2 * var(--u)); border-radius: calc(0.7 * var(--u)); background: var(--paper); color: var(--ink); font: 650 calc(3 * var(--u)) / 1.1 var(--body); }
-
-.play {
-  position: relative;
-  z-index: 1;
-  flex: 1;
-  min-height: 0;
-  display: grid;
-  grid-template: auto minmax(0, 1fr) / calc(17 * var(--u)) minmax(0, 1fr) calc(17 * var(--u));
-  gap: calc(1.8 * var(--u)) calc(1.6 * var(--u));
-  padding: calc(1.8 * var(--u));
-}
-.play.crowd { grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr); gap: calc(1.2 * var(--u)); padding-inline: 0; padding-bottom: 0; }
-.crowd .centre, .crowd .question { width: calc(76 * var(--u)); max-width: 94%; justify-self: center; }
-.crowd .question { width: auto; }
-.question {
-  grid-column: 1 / -1;
-  grid-row: 1;
-  justify-self: center;
-  max-width: 96%;
-  padding: calc(1.1 * var(--u)) calc(2.6 * var(--u));
-  border-radius: calc(0.7 * var(--u));
-  background: var(--paper);
-  font-size: calc(3.1 * var(--u));
-  text-align: center;
-}
-.side, .centre { grid-row: 2; }
-.side { display: grid; grid-template-rows: calc(13 * var(--u)) auto; align-content: center; gap: calc(1 * var(--u)); text-align: center; color: #fff; transition: transform 0.5s; }
-.side.boss { transform: scale(1.12); }
-.side-name { min-width: 0; }
-.side-score { font: 800 calc(6.4 * var(--u)) / 1 var(--body); text-shadow: 0 calc(0.2 * var(--u)) calc(1.4 * var(--u)) rgb(0 0 0 / 0.65); }
-.centre { min-height: 0; min-width: 0; display: grid; grid-template-rows: minmax(0, 1fr); }
-.table { grid-row: 3; display: flex; color: #fff; }
-.table li { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: calc(0.3 * var(--u)); padding: calc(0.6 * var(--u)) 0 calc(0.8 * var(--u)); background: rgb(29 29 27 / 0.45); transition: flex-grow 0.7s cubic-bezier(0.7, 0, 0.2, 1), background 0.4s; }
-.table .lead { flex-grow: 5; background: rgb(29 29 27 / 0.75); }
-.table-name { width: 100%; height: calc(3.6 * var(--u)); padding-inline: calc(0.8 * var(--u)); }
-.table-score { font: 800 calc(3.2 * var(--u)) / 1 var(--body); }
-
-.others { display: flex; gap: calc(1.6 * var(--u)); margin-left: auto; font-size: calc(1.5 * var(--u)); }
+.waiting li { background: var(--hull); font-size: calc(1.4 * var(--u)); }
+.others { display: flex; gap: calc(1.6 * var(--u)); margin-left: auto; font-size: calc(1.4 * var(--u)); white-space: nowrap; }
 .others + .brand { margin-left: 0; }
 
-.over { position: absolute; inset: 0; z-index: 8; display: grid; grid-template-rows: minmax(0, 1fr); padding: calc(6 * var(--u)) calc(18 * var(--u)); background: rgb(29 29 27 / 0.72); }
-.strike { position: absolute; inset: 0; z-index: 10; display: flex; align-items: center; justify-content: center; gap: calc(3 * var(--u)); background: rgb(29 29 27 / 0.72); --size: calc(27 * var(--u)); animation: slam 0.28s cubic-bezier(0.2, 1.6, 0.4, 1); }
+.play { position: relative; z-index: 1; flex: 1; min-height: 0; display: grid; grid-template: auto minmax(0, 1fr) / calc(18 * var(--u)) minmax(0, 1fr) calc(18 * var(--u)); gap: calc(1.4 * var(--u)) calc(1.8 * var(--u)); padding: calc(1.5 * var(--u)) calc(1.8 * var(--u)); }
+.question { grid-column: 1 / -1; justify-self: center; max-width: 96%; padding: calc(0.4 * var(--u)) calc(2 * var(--u)); font-size: calc(3.7 * var(--u) / var(--long)); font-weight: 780; text-align: center; text-shadow: 0 0 calc(1.4 * var(--u)) var(--night), 0 0 calc(0.5 * var(--u)) var(--night); }
+.side { align-self: center; height: min(100%, calc(31 * var(--u))); }
+.set { position: relative; grid-column: 2; min-width: 0; min-height: 0; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); padding: calc(1.7 * var(--u)); border-radius: calc(3 * var(--u)); background: var(--hull); box-shadow: 0 calc(0.8 * var(--u)) calc(3 * var(--u)) rgb(0 0 0 / 0.6); }
+.set::before { content: ''; position: absolute; inset: calc(0.55 * var(--u)); border: calc(0.62 * var(--u)) dotted var(--bulb); border-radius: calc(2.5 * var(--u)); }
+.glass { position: relative; min-width: 0; min-height: 0; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); padding: calc(1.3 * var(--u)); border-radius: calc(1.6 * var(--u)); background: var(--glass); }
+.banked { margin-top: calc(2.4 * var(--u)); }
+.banked .glass { padding-top: calc(3 * var(--u)); }
+.bank { position: absolute; z-index: 2; left: 50%; top: calc(-2.6 * var(--u)); transform: translateX(-50%); display: grid; place-items: center; min-width: calc(13 * var(--u)); height: calc(6.6 * var(--u)); padding: 0 calc(1.6 * var(--u)); border: calc(0.7 * var(--u)) solid var(--hull); border-radius: calc(1.6 * var(--u)); background: var(--glass); color: var(--bulb); font: 800 calc(5 * var(--u)) / 1 var(--body); }
+.crowd { grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr); }
+.crowd .set { grid-column: 1; width: calc(80 * var(--u)); max-width: 100%; justify-self: center; }
+.table { display: flex; justify-content: center; gap: calc(0.9 * var(--u)); height: calc(6.4 * var(--u)); }
+.table > .podium { flex: 1 1 0; max-width: calc(26 * var(--u)); }
+
+.over { position: absolute; inset: 0; z-index: 8; display: grid; grid-template-rows: minmax(0, 1fr); padding: calc(6 * var(--u)) calc(18 * var(--u)); background: rgb(7 6 28 / 0.8); }
+.strike { position: absolute; inset: 0; z-index: 10; display: flex; align-items: center; justify-content: center; gap: calc(3 * var(--u)); background: rgb(7 6 28 / 0.8); --size: calc(27 * var(--u)); animation: slam 0.28s cubic-bezier(0.2, 1.6, 0.4, 1); }
 @keyframes slam { from { transform: scale(1.7); opacity: 0; } }
 .strike :deep(.x) { filter: drop-shadow(0 0 calc(0.35 * var(--u)) #fff); }
 

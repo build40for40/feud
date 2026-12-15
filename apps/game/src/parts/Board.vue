@@ -27,17 +27,18 @@ defineProps<{ cells: Cell[] }>()
 </template>
 
 <style scoped>
-.board { height: 100%; min-height: 0; display: grid; grid-template: repeat(var(--rows), minmax(0, calc(9 * var(--u)))) / repeat(var(--columns), minmax(0, 1fr)); grid-auto-flow: column; align-content: center; gap: calc(0.9 * var(--u)); }
-.tile { perspective: calc(90 * var(--u)); min-height: 0; }
+.board { height: 100%; min-height: 0; display: grid; grid-template: repeat(var(--rows), minmax(0, calc(9 * var(--u)))) / repeat(var(--columns), minmax(0, 1fr)); grid-auto-flow: column; align-content: center; gap: calc(0.8 * var(--u)); }
+.tile { perspective: calc(90 * var(--u)); min-height: 0; container-type: size; }
 .flip { position: relative; height: 100%; transform-style: preserve-3d; transition: transform 0.6s cubic-bezier(0.5, 0, 0.2, 1.25); }
 .tile.up .flip { transform: rotateX(180deg); }
-.face { position: absolute; inset: 0; display: flex; align-items: center; border-radius: calc(0.7 * var(--u)); backface-visibility: hidden; -webkit-backface-visibility: hidden; overflow: hidden; }
-.front { justify-content: center; background: var(--ink); color: var(--paper); font: 800 calc(4 * var(--u)) / 1 var(--body); }
-.back { transform: rotateX(180deg); background: var(--paper); color: var(--ink); }
-.words { flex: 1; min-width: 0; padding: 0 calc(1.4 * var(--u)); font-weight: 750; font-size: calc(2.9 * var(--u) / clamp(1, var(--long), 1.6)); line-height: 1.05; }
-.number { flex: none; align-self: stretch; display: grid; place-items: center; min-width: calc(6.4 * var(--u)); max-width: 52%; padding: 0 calc(1 * var(--u)); background: var(--ink); color: var(--paper); font: 800 calc(3.5 * var(--u) / clamp(1, var(--long), 2.2)) / 1 var(--body); white-space: nowrap; animation: pop 0.4s cubic-bezier(0.2, 1.8, 0.4, 1); }
-.number.hidden { background: var(--shade); color: var(--soft); animation: none; }
-.bad .back { background: var(--wrong); color: #fff; }
+.face { position: absolute; inset: 0; display: flex; align-items: center; border-radius: calc(0.6 * var(--u)); border: calc(0.22 * var(--u)) solid var(--edge); background: linear-gradient(var(--panel), var(--panel-low)); color: #fff; backface-visibility: hidden; -webkit-backface-visibility: hidden; overflow: hidden; }
+.front { justify-content: center; }
+.front span { display: grid; place-items: center; height: 76%; aspect-ratio: 1.7; border-radius: 50%; background: var(--glass); color: #fff; font: 800 min(calc(3.8 * var(--u)), 52cqh) / 1 var(--body); }
+.back { transform: rotateX(180deg); }
+.words { flex: 1; min-width: 0; padding: 0 calc(1.3 * var(--u)); font-weight: 750; font-size: min(calc(3 * var(--u) / clamp(1, var(--long), 2.1)), 38cqh); line-height: 1.05; }
+.number { flex: none; align-self: stretch; display: grid; place-items: center; min-width: calc(6.4 * var(--u)); max-width: 52%; padding: 0 calc(1 * var(--u)); background: var(--glass); color: var(--bulb); font: 800 min(calc(3.7 * var(--u) / clamp(1, var(--long), 2.2)), 66cqh) / 1 var(--body); white-space: nowrap; animation: pop 0.4s cubic-bezier(0.2, 1.8, 0.4, 1); }
+.number.hidden { color: #b9c4ff; animation: none; }
+.bad .back { background: var(--wrong); border-color: #ff9aa5; }
 .bad .number { background: #fff; color: var(--wrong); }
 @keyframes pop { from { transform: scale(0.4); } }
 </style>
