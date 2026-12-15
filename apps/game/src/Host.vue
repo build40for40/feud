@@ -7,6 +7,7 @@ import { nextItem, suggestPair } from './game/engine'
 import type { Item } from './game/engine'
 import { FORMATS, nameOf } from './game/formats'
 import BuzzerPanel from './parts/BuzzerPanel.vue'
+import LineUp from './parts/LineUp.vue'
 import PointsPanel from './parts/PointsPanel.vue'
 import RunningOrder from './parts/RunningOrder.vue'
 import TeamsPanel from './parts/TeamsPanel.vue'
@@ -82,6 +83,7 @@ function newNight() {
 
     <!-- Game -->
     <section v-if="tab === 'game'" class="part">
+      <LineUp v-if="round" :view="view" />
       <div v-if="round && host.round" class="stack live">
         <div>
           <p class="soft">Round {{ round.number }}, {{ round.label }}</p>

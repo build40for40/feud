@@ -87,6 +87,16 @@ describe('the buzzer', () => {
     expect(everyoneSees(game)).not.toContain('Smallville')
   })
 
+  it("forgets who was first when the next round starts, unless that's undone", () => {
+    const { game, go, start, buzzer, open } = armed()
+    buzz(game, 'ann', buzzer.id, 300, open + 300)
+    settle(game, open + 300 + SETTLE_MS)
+    start('danger')
+    expect(game.buzzer).toBe(null)
+    go({ do: 'undo' })
+    expect(game.buzzer!.buzzes[0]!.playerId).toBe('ann')
+  })
+
   it('keeps taps through an undo, and never reopens an unpressed buzzer', () => {
     const { game, go, a, buzzer, open } = armed()
     go({ do: 'points', teamId: a, points: 10 })
