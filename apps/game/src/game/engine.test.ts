@@ -1,131 +1,318 @@
 import { describe, expect, it } from 'vitest'
 
-import { COUNTDOWN_MS, MAX_LAG_MS, RuleError, SETTLE_MS, act, buzz, createGame, join, leaders, settle, suggestTeams } from './engine'
-import type { Action, Game, Played } from './engine'
+import { COUNTDOWN_MS, MAX_LAG_MS, RuleError, SETTLE_MS, act, buzz, createGame, guess, join, leaders, nextItem, settle, suggestPair } from './engine'
+import type { Action, Game, Item, Played } from './engine'
+import type { FormatMove } from './formats'
 import { viewFor } from './protocol'
 
 let count = 0
 const newId = () => `id${++count}`
 const NOW = 1_000_000
 
-function setUp() {
+const ITEMS: Item[] = [
+  { id: 'feud', format: 'feud', text: 'Desert island?', entries: [{ text: 'Spock', value: 40 }, { text: 'The Doctor', value: 38 }, { text: 'Ripley', value: 12 }, { text: 'Data', value: 10 }] },
+  { id: 'danger', format: 'danger', text: 'Most episodes?', trap: true, entries: [{ text: 'Doctor Who', value: 880, shown: '880+' }, { text: 'Smallville', value: 217 }, { text: 'TNG', value: 178 }] },
+  { id: 'climb', format: 'danger', text: 'Best rated?', trap: false, entries: [{ text: 'Alien', value: 8.5 }, { text: 'Dune', value: 6.3 }] },
+  { id: 'final', format: 'final', text: 'The final' },
+  { id: 'average', format: 'average', text: 'How many Doctors?', answer: { value: 4321 } },
+  { id: 'free', format: 'freestyle', text: 'Sing a theme tune' },
+]
+
+function setUp(teams = 2) {
   const game = createGame('ABCD', newId)
-  for (const name of ['Ann', 'Bo', 'Cy', 'Di']) join(game, name.toLowerCase(), name)
   const go = (action: Action, now = NOW) => act(game, action, now, newId, () => 0.5)
-  go({
-    do: 'questions',
-    questions: [
-      { id: 'q1', text: 'Desert island?', answers: [{ text: 'Spock', points: 40 }, { text: 'The Doctor', points: 38 }, { text: 'Ripley', points: 12 }, { text: 'Data', points: 10 }] },
-      { id: 'q2', text: 'One answer?', answers: [{ text: 'Yes', points: 100 }] },
-    ],
+  for (let i = 2; i < teams; i++) go({ do: 'addTeam' })
+  go({ do: 'items', items: ITEMS })
+  const ids = game.teams.map((team) => team.id)
+  ;['ann', 'bo', 'cy', 'di'].forEach((name, index) => {
+    join(game, name, name)
+    go({ do: 'seat', playerId: name, teamId: ids[index % teams]! })
   })
-  const [a, b] = game.teams.map((team) => team.id) as [string, string]
-  go({ do: 'seat', playerId: 'ann', teamId: a })
-  go({ do: 'seat', playerId: 'bo', teamId: b })
-  return { game, go, a, b }
+  const move = (next: FormatMove, now = NOW) => go({ do: 'move', move: next }, now)
+  const start = (itemId: string, who = ids) => go({ do: 'start', itemId, teams: who })
+  const score = (id: string) => game.teams.find((team) => team.id === id)!.score
+  return { game, go, move, start, score, ids, a: ids[0]!, b: ids[1]! }
 }
 
-function armed() {
-  const table = setUp()
-  table.go({ do: 'startRound', questionId: 'q1', teams: [table.a, table.b] })
-  table.go({ do: 'arm', contestants: ['ann', 'bo'] })
-  return { ...table, faceoff: table.game.round!.faceoff!, open: NOW + COUNTDOWN_MS }
-}
-
-const score = (game: Game, id: string) => game.teams.find((team) => team.id === id)!.score
+const everyoneSees = (game: Game) => JSON.stringify([viewFor(game, 'screen', null, new Set()), viewFor(game, 'player', 'ann', new Set())])
 
 describe('the buzzer', () => {
+  function armed() {
+    const table = setUp()
+    table.start('feud')
+    table.go({ do: 'arm', contestants: ['ann', 'bo'] })
+    return { ...table, buzzer: table.game.buzzer!, open: NOW + COUNTDOWN_MS }
+  }
+
   it('ranks by reaction time, not by which message arrived first', () => {
-    const { game, faceoff, open } = armed()
-    expect(buzz(game, 'ann', faceoff.id, 400, open + 420)).toBe(true)
+    const { game, buzzer, open } = armed()
+    expect(buzz(game, 'ann', buzzer.id, 400, open + 420)).toBe(true)
     expect(settle(game, open + 430)).toBe(false)
-    expect(buzz(game, 'bo', faceoff.id, 250, open + 900)).toBe(true)
+    expect(buzz(game, 'bo', buzzer.id, 250, open + 900)).toBe(true)
     expect(settle(game, open + 900)).toBe(true)
-    expect(faceoff.buzzes).toEqual([{ playerId: 'bo', ms: 250 }, { playerId: 'ann', ms: 400 }])
+    expect(buzzer.buzzes).toEqual([{ playerId: 'bo', ms: 250 }, { playerId: 'ann', ms: 400 }])
   })
 
   it('waits a moment, then stops a late tap from changing the winner', () => {
-    const { game, faceoff, open } = armed()
-    buzz(game, 'ann', faceoff.id, 400, open + 420)
+    const { game, buzzer, open } = armed()
+    buzz(game, 'ann', buzzer.id, 400, open + 420)
     expect(settle(game, open + 420 + SETTLE_MS)).toBe(true)
-    buzz(game, 'bo', faceoff.id, 100, open + 2000)
-    expect(faceoff.buzzes.map((each) => each.playerId)).toEqual(['ann', 'bo'])
+    buzz(game, 'bo', buzzer.id, 100, open + 2000)
+    expect(buzzer.buzzes.map((each) => each.playerId)).toEqual(['ann', 'bo'])
   })
 
-  it('ignores taps that are early, repeated, from the audience or from an old face-off', () => {
-    const { game, faceoff, open } = armed()
-    expect(buzz(game, 'ann', faceoff.id, 0, open - 1000)).toBe(false)
-    expect(buzz(game, 'cy', faceoff.id, 100, open + 200)).toBe(false)
+  it('ignores taps that are early, repeated, from the audience or for an old buzzer', () => {
+    const { game, buzzer, open } = armed()
+    expect(buzz(game, 'ann', buzzer.id, 0, open - 1000)).toBe(false)
+    expect(buzz(game, 'cy', buzzer.id, 100, open + 200)).toBe(false)
     expect(buzz(game, 'ann', 'old', 100, open + 200)).toBe(false)
-    expect(buzz(game, 'ann', faceoff.id, 'fast', open + 200)).toBe(false)
-    expect(buzz(game, 'ann', faceoff.id, 100, open + 200)).toBe(true)
-    expect(buzz(game, 'ann', faceoff.id, 50, open + 300)).toBe(false)
+    expect(buzz(game, 'ann', buzzer.id, 'fast', open + 200)).toBe(false)
+    expect(buzz(game, 'ann', buzzer.id, 100, open + 200)).toBe(true)
+    expect(buzz(game, 'ann', buzzer.id, 50, open + 300)).toBe(false)
   })
 
   it("doesn't believe a time that is impossible", () => {
-    const { game, faceoff, open } = armed()
-    buzz(game, 'ann', faceoff.id, 1, open + 5000)
-    expect(faceoff.buzzes[0]!.ms).toBe(5000 - MAX_LAG_MS)
+    const { game, buzzer, open } = armed()
+    buzz(game, 'ann', buzzer.id, 1, open + 5000)
+    expect(buzzer.buzzes[0]!.ms).toBe(5000 - MAX_LAG_MS)
+  })
+
+  it('works with no round at all, and in a danger board without giving it away', () => {
+    const { game, go, start } = setUp()
+    go({ do: 'arm', contestants: ['cy'] })
+    expect(viewFor(game, 'screen', null, new Set()).buzzer!.contestants).toEqual(['cy'])
+    start('danger')
+    go({ do: 'arm', contestants: ['ann', 'bo', 'cy', 'di'] })
+    expect(game.round!.showAt).toBe(null)
+    expect(everyoneSees(game)).not.toContain('Smallville')
+  })
+
+  it('keeps taps through an undo, and never reopens an unpressed buzzer', () => {
+    const { game, go, a, buzzer, open } = armed()
+    go({ do: 'points', teamId: a, points: 10 })
+    buzz(game, 'ann', buzzer.id, 300, open + 300)
+    go({ do: 'undo' })
+    expect(game.buzzer!.buzzes).toHaveLength(1)
+    const fresh = armed()
+    fresh.go({ do: 'arm', contestants: ['ann'], again: true })
+    fresh.go({ do: 'undo' })
+    expect(fresh.game.buzzer).toBe(null)
   })
 })
 
-describe('a round', () => {
+describe('feud', () => {
   it('gives every revealed point to the team that wins', () => {
-    const { game, go, a, b, open } = armed()
-    go({ do: 'reveal', index: 1 }, open + 1)
-    go({ do: 'play', teamId: a })
-    go({ do: 'reveal', index: 0 })
-    expect(game.round!.bank).toBe(78)
-    go({ do: 'award', teamId: a })
-    go({ do: 'reveal', index: 3 })
-    expect([score(game, a), score(game, b), game.round!.bank]).toEqual([78, 0, 78])
+    const { game, start, move, score, a, b } = setUp()
+    start('feud')
+    move({ kind: 'reveal', index: 1 })
+    move({ kind: 'play', teamId: a })
+    move({ kind: 'reveal', index: 0 })
+    move({ kind: 'award', teamId: a })
+    move({ kind: 'reveal', index: 3 })
+    expect([score(a), score(b)]).toEqual([78, 0])
+    expect(game.round!.state).toMatchObject({ stage: 'over', bank: 78 })
   })
 
-  it('opens a steal after three strikes', () => {
-    const { game, go, a, b } = armed()
-    expect(go({ do: 'strike' })).toEqual([{ kind: 'strike', count: 1 }])
-    expect(game.round!.strikes).toBe(0)
-    go({ do: 'play', teamId: a })
-    go({ do: 'reveal', index: 0 })
-    go({ do: 'strike' })
-    go({ do: 'strike' })
-    expect(go({ do: 'strike' })).toEqual([{ kind: 'strike', count: 3 }])
-    expect(game.round!.stage).toBe('steal')
-    go({ do: 'reveal', index: 1 })
-    go({ do: 'award', teamId: b })
-    expect(score(game, b)).toBe(78)
+  it('opens a steal after three strikes, and lights up the team stealing', () => {
+    const { game, start, move, a, b } = setUp()
+    start('feud')
+    expect(move({ kind: 'strike' })).toEqual([{ kind: 'strike', count: 1 }])
+    move({ kind: 'play', teamId: a })
+    move({ kind: 'strike' })
+    move({ kind: 'strike' })
+    expect(move({ kind: 'strike' })).toEqual([{ kind: 'strike', count: 3 }])
+    expect(game.round!.state).toMatchObject({ stage: 'steal' })
+    expect(viewFor(game, 'screen', null, new Set()).round!.lead).toBe(b)
   })
 
-  it('works with one team, where three strikes just end it', () => {
-    const { game, go, a } = setUp()
-    go({ do: 'startRound', questionId: 'q2', teams: [a] })
-    go({ do: 'play', teamId: a })
-    for (let i = 0; i < 3; i++) go({ do: 'strike' })
-    expect(game.round!.stage).toBe('play')
-    expect(() => go({ do: 'strike' })).toThrow(RuleError)
+  it('works with one team and with four', () => {
+    const { game, start, move, score, ids, a } = setUp(4)
+    start('feud', [a])
+    move({ kind: 'play', teamId: a })
+    for (let i = 0; i < 4; i++) move({ kind: 'strike' })
+    expect(game.round!.state).toMatchObject({ stage: 'play', strikes: 3 })
+    start('feud')
+    move({ kind: 'play', teamId: ids[3]! })
+    move({ kind: 'reveal', index: 0 })
+    move({ kind: 'award', teamId: ids[2]! })
+    expect(score(ids[2]!)).toBe(40)
   })
 
-  it('undoes a wrong tap, including points already given', () => {
-    const { game, go, a } = armed()
-    go({ do: 'play', teamId: a })
-    go({ do: 'reveal', index: 0 })
-    go({ do: 'award', teamId: a })
+  it("won't save a board that doesn't add up", () => {
+    const { go } = setUp()
+    expect(() => go({ do: 'items', items: [{ id: 'x', format: 'feud', text: 'Q', entries: [{ text: 'A', value: 60 }] }] })).toThrow('adds up to 60')
+  })
+
+  it('keeps hidden answers away from everyone but the host', () => {
+    const { game, start, go, move } = setUp()
+    start('feud')
+    expect(everyoneSees(game)).not.toContain('Desert')
+    go({ do: 'show' })
+    move({ kind: 'reveal', index: 1 })
+    const seen = everyoneSees(game)
+    expect(seen).toContain('The Doctor')
+    for (const secret of ['Spock', 'Ripley', 'Data', 'Smallville', 'Doctors']) expect(seen).not.toContain(secret)
+    expect(JSON.stringify(viewFor(game, 'host', null, new Set()))).toContain('Ripley')
+  })
+})
+
+describe('danger board', () => {
+  it('rings for a safe pick and buzzes for the trap, then lets the host carry on', () => {
+    const { game, start, move } = setUp()
+    start('danger')
+    expect(move({ kind: 'reveal', index: 1 })).toEqual([{ kind: 'reveal' }])
+    expect(move({ kind: 'reveal', index: 2 })).toEqual([{ kind: 'strike', count: 1 }])
+    expect(game.round!.state).toMatchObject({ sprung: true })
+    expect(move({ kind: 'reveal', index: 0 })).toEqual([{ kind: 'reveal' }])
+  })
+
+  it('gives no X on the climb, where the lowest is a good start', () => {
+    const { start, move } = setUp()
+    start('climb')
+    expect(move({ kind: 'reveal', index: 1 })).toEqual([{ kind: 'reveal' }])
+    expect(move({ kind: 'reveal', index: 0 })).toEqual([{ kind: 'reveal' }])
+  })
+
+  it('shows every name but hides the numbers, and which one is the trap', () => {
+    const { game, start, go, move } = setUp()
+    start('danger')
+    go({ do: 'show' })
+    move({ kind: 'reveal', index: 1 })
+    const seen = everyoneSees(game)
+    for (const name of ['Doctor Who', 'Smallville', 'TNG', '217']) expect(seen).toContain(name)
+    for (const secret of ['880', '178', '"trap":true']) expect(seen).not.toContain(secret)
+  })
+})
+
+describe('team average', () => {
+  function guessing() {
+    const table = setUp()
+    table.start('average')
+    table.go({ do: 'show' })
+    const round = table.game.round!.id
+    // ann and cy are one team, bo and di the other.
+    guess(table.game, 'ann', round, 4000)
+    guess(table.game, 'bo', round, 98765)
+    guess(table.game, 'cy', round, 4600)
+    return { ...table, round }
+  }
+
+  it('picks the closest average, counting only people who guessed', () => {
+    const { game, move, a, b } = guessing()
+    move({ kind: 'averages' })
+    move({ kind: 'answer' })
+    expect(viewFor(game, 'screen', null, new Set()).round!.data).toMatchObject({
+      answer: { value: 4321 },
+      teams: [{ teamId: a, average: 4300, count: 2, closest: true }, { teamId: b, average: 98765, count: 1, closest: false }],
+    })
+  })
+
+  it("keeps guesses and the answer secret, even from each other's phones", () => {
+    const { game, move } = guessing()
+    const bo = JSON.stringify(viewFor(game, 'player', 'bo', new Set()))
+    expect(bo).toContain('98765')
+    for (const secret of ['4000', '4600', '4321']) expect(bo).not.toContain(secret)
+    expect(everyoneSees(game)).not.toContain('98765')
+    move({ kind: 'averages' })
+    expect(everyoneSees(game)).not.toContain('4321')
+    expect(everyoneSees(game)).not.toContain('closest":true')
+  })
+
+  it('takes changes until guessing stops, and only from teams that are playing', () => {
+    const { game, move, start, go, round, a } = guessing()
+    guess(game, 'ann', round, 5)
+    expect(game.guesses[round]!.ann).toBe(5)
+    expect(() => guess(game, 'ann', round, 'lots')).toThrow('number')
+    move({ kind: 'averages' })
+    expect(() => guess(game, 'ann', round, 6)).toThrow('closed')
+    move({ kind: 'reopen' })
+    guess(game, 'ann', round, 6)
+    start('average', [a])
+    expect(() => guess(game, 'bo', game.round!.id, 6)).toThrow('closed')
+    go({ do: 'show' })
+    expect(() => guess(game, 'bo', game.round!.id, 6)).toThrow("isn't in this round")
+  })
+
+  it("doesn't lose guesses that arrive before an undo", () => {
+    const { game, go, round, a } = guessing()
+    go({ do: 'points', teamId: a, points: 50 })
+    guess(game, 'di', round, 7)
     go({ do: 'undo' })
-    expect([score(game, a), game.round!.stage, game.history.length]).toEqual([0, 'play', 0])
-    go({ do: 'undo' })
-    expect(game.round!.revealed).toEqual([])
+    expect(game.guesses[round]!.di).toBe(7)
+  })
+})
+
+describe('freestyle', () => {
+  it('goes straight up, and the words can change', () => {
+    const { game, start, move } = setUp()
+    start('free')
+    expect(everyoneSees(game)).toContain('Sing a theme tune')
+    move({ kind: 'text', text: 'Now backwards' })
+    expect(viewFor(game, 'screen', null, new Set()).round!.data).toEqual({ text: 'Now backwards' })
+  })
+})
+
+describe('the host is the referee', () => {
+  it('leaves any round at any point, and can come back', () => {
+    const { game, start, go, move, a } = setUp()
+    start('feud')
+    move({ kind: 'play', teamId: a })
+    start('danger')
+    go({ do: 'scene', scene: 'scores' })
+    start('average')
+    start('final')
+    expect([game.scene, game.round]).toEqual(['final', null])
+    for (let i = 0; i < 4; i++) go({ do: 'undo' })
+    expect(game.round!.state).toMatchObject({ stage: 'play' })
   })
 
-  it('refuses to reveal during the countdown', () => {
-    const { go } = armed()
-    expect(() => go({ do: 'reveal', index: 0 })).toThrow('countdown')
+  it('gives and takes points at any time', () => {
+    const { go, score, a } = setUp()
+    expect(go({ do: 'points', teamId: a, points: 50 })).toEqual([{ kind: 'award' }])
+    expect(go({ do: 'points', teamId: a, points: -80 })).toEqual([])
+    expect(score(a)).toBe(-30)
+    expect(() => go({ do: 'points', teamId: a, points: 0.5 })).toThrow(RuleError)
+  })
+
+  it('plays the bell and the X on demand without using up an undo', () => {
+    const { game, go } = setUp()
+    const steps = game.undo.length
+    expect(go({ do: 'sound', kind: 'strike' })).toEqual([{ kind: 'strike', count: 1 }])
+    expect(go({ do: 'sound', kind: 'reveal' })).toEqual([{ kind: 'reveal' }])
+    expect(game.undo.length).toBe(steps)
+  })
+
+  it("doesn't disturb the live round when the running order changes", () => {
+    const { game, start, go, move } = setUp()
+    start('danger')
+    go({ do: 'items', items: [] })
+    move({ kind: 'reveal', index: 0 })
+    expect(everyoneSees(game)).toContain('880+')
+  })
+
+  it('works down the running order, whatever was skipped', () => {
+    const order = ITEMS.map((item) => item.id)
+    const played = (...ids: string[]): Played[] => ids.map((itemId) => ({ itemId, format: 'feud', teams: [] }))
+    expect(nextItem(ITEMS, [])!.id).toBe(order[0])
+    expect(nextItem(ITEMS, played('danger'))!.id).toBe('climb')
+    expect(nextItem(ITEMS, played('danger', 'free'))!.id).toBe('feud')
+    expect(nextItem(ITEMS, played(...order))).toBe(null)
+  })
+
+  it('starts a new night with the same teams, people and running order', () => {
+    const { game, start, go, a } = setUp()
+    go({ do: 'editTeam', teamId: a, name: 'Redshirts', style: 'time' })
+    start('feud')
+    go({ do: 'points', teamId: a, points: 50 })
+    go({ do: 'newNight' })
+    expect(game.teams[0]).toMatchObject({ name: 'Redshirts', style: 'time', score: 0 })
+    expect([game.history, game.round, game.players.length, game.items.length]).toEqual([[], null, 4, 6])
   })
 })
 
 describe('teams', () => {
   it('splits everyone evenly', () => {
-    const { game, go } = setUp()
-    go({ do: 'addTeam' })
+    const { game, go } = setUp(3)
     go({ do: 'shuffle' })
     const sizes = game.teams.map((team) => game.players.filter((player) => player.teamId === team.id).length)
     expect(sizes.sort()).toEqual([1, 1, 2])
@@ -142,30 +329,12 @@ describe('teams', () => {
   it('gives four teams two games each, all against different opponents', () => {
     const teams = ['a', 'b', 'c', 'd'].map((id) => ({ id, name: id, style: 'flight' as const, score: 0 }))
     const history: Played[] = []
-    for (let i = 0; i < 4; i++) history.push({ questionId: `q${i}`, teams: suggestTeams(teams, history), winner: null, points: 0 })
+    for (let i = 0; i < 4; i++) history.push({ itemId: `q${i}`, format: 'feud', teams: suggestPair(teams, history) })
     expect(new Set(history.map((past) => past.teams.join())).size).toBe(4)
     for (const { id } of teams) expect(history.filter((past) => past.teams.includes(id))).toHaveLength(2)
   })
 
   it('knows a draw', () => {
-    const { game } = setUp()
-    expect(leaders(game.teams)).toHaveLength(2)
-  })
-})
-
-describe('what each page can see', () => {
-  it('keeps hidden answers away from everyone but the host', () => {
-    const { game, go, open } = armed()
-    go({ do: 'reveal', index: 1 }, open + 1)
-    const seen = JSON.stringify([viewFor(game, 'screen', null, new Set()), viewFor(game, 'player', 'ann', new Set())])
-    expect(seen).toContain('The Doctor')
-    for (const secret of ['Spock', 'Ripley', 'Data', 'One answer?']) expect(seen).not.toContain(secret)
-    expect(JSON.stringify(viewFor(game, 'host', null, new Set()))).toContain('Ripley')
-  })
-
-  it("doesn't send the question before the buzzers are armed", () => {
-    const { game, go, a, b } = setUp()
-    go({ do: 'startRound', questionId: 'q1', teams: [a, b] })
-    expect(JSON.stringify(viewFor(game, 'screen', null, new Set()))).not.toContain('Desert')
+    expect(leaders(setUp().game.teams)).toHaveLength(2)
   })
 })

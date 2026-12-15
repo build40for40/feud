@@ -1,6 +1,6 @@
 # Feud
 
-Fan Feud, a Family Feud style quiz for teams on a video call, made for The Companion (a sci-fi fan community). A private game for about 20 friends. The day is TBC.
+Fan Feud, a team quiz for video calls that started as Family Feud and now has four kinds of round, made for The Companion (a sci-fi fan community). A private game for about 20 friends. The day is TBC.
 
 - **Form factor:** a web game with a shared big screen, a host remote and a buzzer on every phone.
 - **Live at:** https://build40for40.com/feud/ (the landing page) and https://build40for40.com/feud/play/ (the game).
@@ -14,8 +14,9 @@ A pnpm workspace, so the day can add artifacts without restructuring.
 
 - `apps/landing`: the landing page. Plain HTML in `public/feud/`, served as static assets by a Cloudflare Worker named `feud`. The folder is named after the URL path so the files match it.
 - `apps/game`: the game, a Vue app plus a Worker named `feud-game` with one Durable Object per room.
-  - `src/game/`: the rules as pure functions with tests (`engine.ts`), the sheet paste parser (`questions.ts`), the team looks (`styles.ts`) and what each page may see (`protocol.ts`).
-  - `worker/index.ts`: rooms over WebSockets. A room deletes itself 30 days after its last use.
+  - `src/game/`: the rules as pure functions with tests. `engine.ts` has everything that isn't about one format: teams, points, the running order, the buzzer and undo. `formats/` has one file per format. `paste.ts` reads the sheet, `protocol.ts` decides what each page may see, `upgrade.ts` opens games saved by older versions and `styles.ts` has the team looks.
+  - `src/formats/`: the big screen and host remote halves of each format.
+  - `worker/index.ts`: rooms over WebSockets. A room deletes itself a year after its last use.
   - `src/`: one page per role, picked by the query string: `?screen=CODE`, `?host=CODE#KEY`, `?room=CODE` for players and `?backgrounds=CODE`.
 - `branding/`: logos, one folder per brand. SVGs only: design masters stay out of this public repo.
 - `apps/`, `workers/` and `packages/`: where the day's other apps, Workers and shared code go.
@@ -41,13 +42,28 @@ The host surveys about 30 fans, then runs the quiz on Google Meet. With everyone
 ## How it works
 
 - **Fair buzzer:** each phone matches its clock to the room's, opens at the same instant and times its own tap, so a slow connection doesn't lose a face-off. The room waits 0.7 seconds after the first buzz for a faster one still on its way. Tapping early costs half a second.
-- **Rounds:** one team or two, 1 to 10 answers worth 100 in total, three strikes, then a steal. The host decides what counts and who gets the points. Undo goes back 25 steps.
-- **Secrets:** unrevealed answers only go to pages with the host key. The key sits after the `#` in the host link, so it never reaches a server log.
-- **Questions:** pasted from a private sheet into the host remote. Never commit real ones.
+- **The host is the referee:** the app is the host's props, so it never enforces turns, penalties or who wins. Points, the buzzer, the bell and the big X work at any moment, any round can be left at any point, and undo goes back 25 steps.
+- **Running order:** any number of rounds in any order, plus a "final starts here" marker that shows a title and the scores. The host can jump, skip, reorder and replay.
+- **Feud:** 1 to 10 answers worth 100 in total, three strikes, then a steal. The host decides what counts and who gets the points.
+- **Danger board:** up to 10 names with hidden numbers. The lowest is the trap. With the trap off it's the climb.
+- **Team average:** everyone guesses a number on their phone and the closest team average is lit up. The host gives the points.
+- **Freestyle:** puts any words on the screen.
+- **Secrets:** unrevealed answers, numbers and guesses only go to pages with the host key. The key sits after the `#` in the host link, so it never reaches a server log.
+- **Getting rounds in:** typed in the host remote, or pasted from a private sheet with the columns format, question, answer and number. Never commit real ones.
+- **Monthly games:** "Start a new night" clears the scores and played rounds, and keeps the teams, players and running order.
 - **Sound:** made in the browser with Web Audio (`src/sounds.ts`), only on the big screen. Share that screen in Meet as a tab, with tab audio.
+
+## Adding a format
+
+1. Write its rules in `src/game/formats/<name>.ts` as a `Format`, and add it to `src/game/formats/index.ts`. Its `view` must leave out anything still secret, and needs a test for that.
+2. Add its big screen to `src/formats/boards.ts` and its remote to `src/formats/remotes.ts`.
+3. Teach `src/game/paste.ts` its name and `src/parts/ItemEditor.vue` its fields.
+
+If the shape of a saved game changes, raise `version` and handle the old one in `upgrade.ts`, because rooms from last month are still out there. If an open page couldn't follow the new messages, raise `PROTOCOL` too.
 
 ## Decided
 
 - The host names the teams and puts players in them.
 - Team looks are sci-fi powers with colour backdrops, not AI images.
 - No player accounts, automatic answer checking or Google Sheets connection.
+- Left out on purpose: fast money, automatic last team standing, lowest score wins, name that many and the big bet.

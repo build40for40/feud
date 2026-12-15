@@ -2,6 +2,8 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 
 import { leaders } from './game/engine'
+import type { AverageView } from './game/formats/average'
+import { readNumber } from './game/numbers'
 import { STYLES } from './game/styles'
 import Backdrop from './parts/Backdrop.vue'
 import Logo from './parts/Logo.vue'
@@ -24,9 +26,9 @@ const me = computed(() => view.value?.players.find((player) => player.id === vie
 const team = computed(() => view.value?.teams.find((each) => each.id === me.value?.teamId) ?? null)
 const mates = computed(() => (view.value?.players ?? []).filter((player) => team.value && player.teamId === team.value.id && player.id !== me.value?.id))
 const round = computed(() => view.value?.round ?? null)
-const faceoff = computed(() => (round.value?.stage === 'faceoff' ? round.value.faceoff : null))
-const mine = computed(() => !!me.value && !!faceoff.value?.contestants.includes(me.value.id))
-const questionUp = computed(() => !!round.value?.question && (!faceoff.value || now.value >= faceoff.value.openAt))
+const buzzer = computed(() => view.value?.buzzer ?? null)
+const mine = computed(() => !!me.value && !!buzzer.value?.contestants.includes(me.value.id))
+const questionUp = computed(() => !!round.value?.question && round.value.showAt !== null && now.value >= round.value.showAt)
 const playing = computed(() => !!team.value && !!round.value?.teams.includes(team.value.id))
 const won = computed(() => view.value?.scene === 'winner' && !!team.value && leaders(view.value.teams).some((each) => each.id === team.value!.id))
 
@@ -35,6 +37,24 @@ function join() {
   if (!name) return
   storage.set('feud-name', name)
   if (tell({ t: 'join', name })) renaming.value = false
+}
+
+// The secret guess, for rounds that want a number from everybody.
+const guessing = computed(() => {
+  const data = round.value?.format === 'average' && playing.value && questionUp.value ? (round.value.data as AverageView | null) : null
+  return data?.open ? round.value!.id : null
+})
+const guessed = ref('')
+const changing = ref(false)
+const number = computed(() => readNumber(guessed.value)?.value ?? null)
+const sent = computed(() => view.value?.myGuess ?? null)
+watch(guessing, () => {
+  guessed.value = ''
+  changing.value = false
+})
+function sendGuess() {
+  if (number.value === null || !guessing.value) return
+  if (tell({ t: 'guess', roundId: guessing.value, value: number.value })) changing.value = false
 }
 
 // The buzzer. Everything here is measured on this phone's own clock, from the moment it opened on this phone.
@@ -46,7 +66,7 @@ let openAt = 0
 let frame = 0
 
 watch(
-  () => (mine.value ? faceoff.value!.id : null),
+  () => (mine.value ? buzzer.value!.id : null),
   (id) => {
     cancelAnimationFrame(frame)
     open.value = false
@@ -54,7 +74,7 @@ watch(
     early.value = false
     if (!id) return
     // If the message was held up, the clock starts when it got here, not when it should have.
-    openAt = performance.now() + Math.max(0, faceoff.value!.openAt - serverNow())
+    openAt = performance.now() + Math.max(0, buzzer.value!.openAt - serverNow())
     const step = () => {
       const left = openAt - performance.now()
       count.value = Math.ceil(left / 1000)
@@ -66,13 +86,13 @@ watch(
 )
 
 function tap() {
-  if (!mine.value || tapped.value !== null || faceoff.value?.buzzes.length) return
+  if (!mine.value || tapped.value !== null || buzzer.value?.buzzes.length) return
   if (!open.value) {
     early.value = true
     return
   }
   const ms = performance.now() - openAt
-  if (!tell({ t: 'buzz', id: faceoff.value!.id, ms })) return
+  if (!tell({ t: 'buzz', id: buzzer.value!.id, ms })) return
   tapped.value = ms
   navigator.vibrate?.(60)
 }
@@ -83,12 +103,12 @@ function key(event: KeyboardEvent) {
   tap()
 }
 
-const place = computed(() => (faceoff.value?.settled ? faceoff.value.buzzes.findIndex((each) => each.playerId === me.value?.id) : -1))
+const place = computed(() => (buzzer.value?.settled ? buzzer.value.buzzes.findIndex((each) => each.playerId === me.value?.id) : -1))
 const PLACES = ['First!', 'Second', 'Third', 'Fourth', 'Fifth']
 const verdict = computed(() => {
   if (place.value >= 0) return PLACES[place.value] ?? `Number ${place.value + 1}`
   if (tapped.value !== null) return 'Buzzed!'
-  if (faceoff.value?.settled) return 'Too slow'
+  if (buzzer.value?.settled) return 'Too slow'
   return ''
 })
 const seconds = (ms: number) => `${(ms / 1000).toFixed(2)} seconds`
@@ -145,14 +165,14 @@ onUnmounted(() => {
       <span v-else-if="team" class="score">{{ team.score }} points</span>
     </header>
 
-    <template v-if="mine && faceoff">
+    <template v-if="mine && buzzer">
       <p class="question" aria-live="polite">
         <template v-if="questionUp">{{ round!.question }}</template>
         <template v-else-if="early">Too early! That costs you half a second.</template>
-        <template v-else>You're up. Wait for it.</template>
+        <template v-else>{{ open || tapped !== null ? 'Hit it!' : "You're up. Wait for it." }}</template>
       </p>
       <button
-        :class="['buzzer', { open, done: tapped !== null || faceoff.settled, first: place === 0 }]"
+        :class="['buzzer', { open, done: tapped !== null || buzzer.settled, first: place === 0 }]"
         :aria-disabled="!open"
         @pointerdown.prevent="tap"
         @contextmenu.prevent
@@ -163,10 +183,25 @@ onUnmounted(() => {
         <span v-else>Wait</span>
       </button>
       <p class="under" role="status">
-        <template v-if="place >= 0">{{ seconds(faceoff.buzzes[place]!.ms) }}. {{ place === 0 ? 'Say your answer!' : '' }}</template>
+        <template v-if="place >= 0">{{ seconds(buzzer.buzzes[place]!.ms) }}. {{ place === 0 ? 'Say your answer!' : '' }}</template>
         <template v-else-if="tapped !== null">{{ seconds(tapped) }}. Checking who was first.</template>
       </p>
     </template>
+
+    <form v-else-if="guessing" class="guess" @submit.prevent="sendGuess">
+      <p class="question">{{ round!.question }}</p>
+      <template v-if="sent === null || changing">
+        <label for="guess">Your secret guess</label>
+        <input id="guess" v-model="guessed" class="field number" inputmode="decimal" autocomplete="off" maxlength="18" />
+        <p v-if="guessed && number === null" class="tip">That needs to be a number.</p>
+        <button class="btn main wide" type="submit" :disabled="number === null">Send my guess</button>
+      </template>
+      <template v-else>
+        <p class="you">Your guess is in</p>
+        <p class="sent">{{ sent.toLocaleString('en-GB', { maximumFractionDigits: 6 }) }}</p>
+        <button class="btn wide" type="button" @click="changing = true">Change it</button>
+      </template>
+    </form>
 
     <template v-else>
       <div class="middle">
@@ -181,7 +216,7 @@ onUnmounted(() => {
         </template>
       </div>
       <p v-if="questionUp && round" class="question small">{{ round.question }}</p>
-      <p v-else-if="round?.stage === 'ready' && playing" class="question small">Your team is up. Get ready.</p>
+      <p v-else-if="round && round.showAt === null && playing" class="question small">Your team is up. Get ready.</p>
       <p class="hint">
         {{ team ? 'Keep this page open. It turns into your buzzer when it\'s your turn.' : '' }}
       </p>
@@ -244,5 +279,12 @@ header { display: flex; justify-content: space-between; align-items: center; gap
 .buzzer.done { background: #56555c; }
 .buzzer.first { background: var(--paper); color: var(--ink); }
 .under { min-height: 3.2rem; display: grid; place-content: center; text-align: center; font-weight: 750; font-size: 1.15rem; color: #fff; text-shadow: 0 1px 8px rgb(0 0 0 / 0.8); }
+.guess { flex: 1; display: grid; align-content: center; justify-items: center; gap: 14px; color: #fff; text-align: center; text-shadow: 0 1px 8px rgb(0 0 0 / 0.75); }
+.guess .question { width: 100%; text-shadow: none; color: var(--ink); }
+.guess label { font-weight: 700; font-size: 1.15rem; }
+.guess .btn { text-shadow: none; }
+.number { min-height: 84px; font-size: 2.6rem; font-weight: 800; text-align: center; text-shadow: none; }
+.sent { font-size: 4rem; line-height: 1; font-weight: 800; overflow-wrap: anywhere; }
+.tip { font-weight: 700; }
 .toast { padding: 10px 14px; border-radius: 8px; background: var(--wrong); color: #fff; font-weight: 650; }
 </style>

@@ -1,6 +1,7 @@
 import { onUnmounted, ref, shallowRef } from 'vue'
 
 import type { Action, Effect } from './game/engine'
+import { PROTOCOL } from './game/protocol'
 import type { FromRoom, Role, ToRoom, View } from './game/protocol'
 
 const API = `${import.meta.env.BASE_URL}api/rooms`
@@ -54,6 +55,12 @@ export function useRoom(code: string, role: Role, key?: string, onEffects?: (eff
       heard = performance.now()
       const message = JSON.parse(data as string) as FromRoom
       if (message.t === 'view') {
+        // The game was updated while this page was open. Once is enough, in case the new page isn't out yet.
+        if (message.view.v > PROTOCOL && sessionStorage.getItem('feud-reload') !== `${message.view.v}`) {
+          sessionStorage.setItem('feud-reload', `${message.view.v}`)
+          location.reload()
+          return
+        }
         view.value = message.view
         online.value = true
       } else if (message.t === 'pong') {

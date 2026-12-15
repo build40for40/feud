@@ -57,6 +57,20 @@ button:disabled { cursor: not-allowed; opacity: 0.45; }
 .soft { color: var(--soft); }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 
+/* The host remote. */
+fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
+legend { padding: 0; margin-bottom: 8px; font-weight: 650; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.stack { display: grid; gap: 14px; min-width: 0; }
+.stack > * { min-width: 0; }
+.row { display: flex; gap: 8px; align-items: center; }
+.answers { display: grid; gap: 8px; }
+.answer { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 54px; padding: 8px 14px; border: 2px solid var(--ink); border-radius: 8px; background: var(--paper); text-align: left; font-size: 1.1rem; font-weight: 650; }
+.answer .text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.answer .place { color: var(--soft); min-width: 1.2em; }
+.answer.up { background: var(--shade); border-color: var(--shade); opacity: 1; }
+.answer.up .text { text-decoration: line-through; }
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
 }

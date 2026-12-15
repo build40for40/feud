@@ -1,17 +1,21 @@
 import { DurableObject } from 'cloudflare:workers'
 
-import { RuleError, act, buzz, createGame, join, settle } from '../src/game/engine'
+import { RuleError, act, buzz, createGame, guess, join, settle } from '../src/game/engine'
 import type { Effect, Game } from '../src/game/engine'
 import { isRoomCode, roomCode, viewFor } from '../src/game/protocol'
 import type { FromRoom, Role, ToRoom } from '../src/game/protocol'
+import { upgrade } from '../src/game/upgrade'
 
 interface Env {
   ROOM: DurableObjectNamespace<Room>
 }
 
 const API = '/feud/play/api/rooms'
-/** Rooms hold people's names, so they delete themselves a month after they were last used. */
-const KEEP_MS = 30 * 24 * 60 * 60 * 1000
+const DAY_MS = 24 * 60 * 60 * 1000
+/** Rooms hold people's names, so they delete themselves a year after they were last used. */
+const KEEP_MS = 365 * DAY_MS
+/** The first version only kept them this long, and its alarms are still set. */
+const OLD_KEEP_MS = 30 * DAY_MS
 const MAX_SOCKETS = 150
 const MAX_MESSAGE = 200_000
 
@@ -43,6 +47,8 @@ interface Saved {
   hostKey: string
   /** Each phone's private token, and the public player id it plays as. */
   tokens: Record<string, string>
+  /** Missing on rooms nobody has touched since the first version. */
+  lastUsed?: number
 }
 
 /** Who is on the other end of a socket. Kept on the socket itself so it survives the room going to sleep. */
@@ -59,7 +65,8 @@ export class Room extends DurableObject<Env> {
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env)
     void ctx.blockConcurrencyWhile(async () => {
-      this.saved = (await ctx.storage.get<Saved>('room')) ?? null
+      const saved = await ctx.storage.get<Saved>('room')
+      this.saved = saved ? { ...saved, game: upgrade(saved.game) } : null
     })
   }
 
@@ -140,10 +147,16 @@ export class Room extends DurableObject<Env> {
         await this.settled()
       } else {
         await this.save()
-        const wait = (game.round?.faceoff?.settleAt ?? 0) - Date.now()
-        if (game.round?.faceoff?.settled) this.broadcast()
+        const wait = (game.buzzer?.settleAt ?? 0) - Date.now()
+        if (game.buzzer?.settled) this.broadcast()
         else setTimeout(() => void (settle(game, Date.now()) && this.settled()), Math.max(0, wait) + 5)
       }
+    } else if (message.t === 'guess' && seat.role === 'player') {
+      const id = this.playerId(seat.token)
+      if (!id) return
+      guess(game, id, message.roundId, message.value)
+      await this.save()
+      this.broadcast()
     } else if (message.t === 'do' && seat.role === 'host') {
       const effects = act(game, message.action, Date.now(), newId)
       await this.save()
@@ -159,8 +172,16 @@ export class Room extends DurableObject<Env> {
     this.left(socket)
   }
 
-  /** Nobody has touched this game for a month. */
+  /** Clears the room away once nobody has touched it for a year. */
   async alarm() {
+    const lastUsed = this.saved?.lastUsed ?? Date.now() - OLD_KEEP_MS
+    if (this.saved && Date.now() < lastUsed + KEEP_MS) {
+      // Remember the guess, so an old room isn't given a fresh year every time this runs.
+      this.saved.lastUsed = lastUsed
+      await this.ctx.storage.put('room', this.saved)
+      await this.ctx.storage.setAlarm(lastUsed + KEEP_MS)
+      return
+    }
     await this.ctx.storage.deleteAll()
     this.saved = null
     for (const socket of this.ctx.getWebSockets()) {
@@ -195,6 +216,7 @@ export class Room extends DurableObject<Env> {
   }
 
   private async save() {
+    if (this.saved) this.saved.lastUsed = Date.now()
     await this.ctx.storage.put('room', this.saved)
     await this.ctx.storage.setAlarm(Date.now() + KEEP_MS)
   }
