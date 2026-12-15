@@ -1,5 +1,4 @@
 import '@fontsource-variable/bricolage-grotesque/index.css'
-import '@fontsource/young-serif/latin-400.css'
 import '@fontsource/krona-one/latin-400.css'
 import '@fontsource/poiret-one/latin-400.css'
 import '@fontsource/bowlby-one/latin-400.css'

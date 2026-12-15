@@ -15,7 +15,7 @@ A pnpm workspace, so the day can add artifacts without restructuring.
 - `apps/landing`: the landing page. Plain HTML in `public/feud/`, served as static assets by a Cloudflare Worker named `feud`. The folder is named after the URL path so the files match it.
 - `apps/game`: the game, a Vue app plus a Worker named `feud-game` with one Durable Object per room.
   - `src/game/`: the rules as pure functions with tests. `engine.ts` has everything that isn't about one format: teams, points, the running order, the buzzer and undo. `formats/` has one file per format. `paste.ts` reads the sheet, `protocol.ts` decides what each page may see, `upgrade.ts` opens games saved by older versions and `styles.ts` has the team looks.
-  - `src/formats/`: the big screen and host remote halves of each format.
+  - `src/formats/`: the big screen and host remote halves of each format. `cue.ts` works out the host's next step.
   - `worker/index.ts`: rooms over WebSockets. A room deletes itself a year after its last use.
   - `src/`: one page per role, picked by the query string: `?screen=CODE`, `?host=CODE#KEY`, `?room=CODE` for players and `?backgrounds=CODE`.
 - `branding/`: logos, one folder per brand. SVGs only: design masters stay out of this public repo.
@@ -43,6 +43,8 @@ The host surveys about 30 fans, then runs the quiz on Google Meet. With everyone
 
 - **Fair buzzer:** each phone matches its clock to the room's, opens at the same instant and times its own tap, so a slow connection doesn't lose a face-off. The room waits 0.7 seconds after the first buzz for a faster one still on its way. Tapping early costs half a second.
 - **The host is the referee:** the app is the host's props, so it never enforces turns, penalties or who wins. Points, the buzzer, the bell and the big X work at any moment, any round can be left at any point, and undo goes back 25 steps.
+- **One next step:** the bar at the bottom of the host remote says what's happening and offers the obvious next button, so the host never has to remember the rules. It only suggests. Everything else stays reachable, folded away above it.
+- **One set:** every round plays on the same stage, a framed board with the round's points over it and a podium per team. Only the board changes. It should feel like a TV game show on a spaceship without copying any real show's logo or look.
 - **Running order:** any number of rounds in any order, plus a "final starts here" marker that shows a title and the scores. The host can jump, skip, reorder and replay.
 - **Feud:** 1 to 10 answers with whatever points the host wrote, three strikes, then a steal. Points are never scaled. The app suggests the next strike, but the host can pick any of X, XX and XXX. The host decides what counts and who gets the points.
 - **Danger board:** up to 10 names with hidden numbers. The lowest is the trap. With the trap off it's the climb.
@@ -57,13 +59,14 @@ The host surveys about 30 fans, then runs the quiz on Google Meet. With everyone
 
 1. Write its rules in `src/game/formats/<name>.ts` as a `Format`, and add it to `src/game/formats/index.ts`. Its `view` must leave out anything still secret, and needs a test for that.
 2. Add its big screen to `src/formats/boards.ts` and its remote to `src/formats/remotes.ts`.
-3. Teach `src/game/paste.ts` its name and `src/parts/ItemEditor.vue` its fields.
+3. Add its next steps to `src/formats/cue.ts`, with a test that plays a round by following them.
+4. Teach `src/game/paste.ts` its name and `src/parts/ItemEditor.vue` its fields.
 
 If the shape of a saved game changes, raise `version` and handle the old one in `upgrade.ts`, because rooms from last month are still out there. If an open page couldn't follow the new messages, raise `PROTOCOL` too.
 
 ## Decided
 
 - The host names the teams and puts players in them. Their order matters: teams go left to right on the big screen, and the higher of two players with equal turns is suggested for the buzzer first.
-- Team looks are sci-fi powers with colour backdrops, not AI images.
+- Team looks are sci-fi powers with colour backdrops, not AI images. On the big screen they stay on the team's podium. Only team names get their own lettering, and everything else is in Bricolage Grotesque.
 - No player accounts, automatic answer checking or Google Sheets connection.
 - Left out on purpose: fast money, automatic last team standing, lowest score wins, name that many and the big bet.

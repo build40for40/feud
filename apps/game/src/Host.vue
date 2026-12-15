@@ -1,13 +1,18 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 
+import { cueFor, fairPick } from './formats/cue'
+import type { CueButton } from './formats/cue'
 import { REMOTES } from './formats/remotes'
 import { chip } from './formats/remote'
 import { nextItem, suggestPair } from './game/engine'
+import type { FeudState } from './game/formats/feud'
 import type { Item } from './game/engine'
 import { FORMATS, nameOf } from './game/formats'
 import BuzzerPanel from './parts/BuzzerPanel.vue'
+import CueBar from './parts/CueBar.vue'
 import LineUp from './parts/LineUp.vue'
+import PickPeople from './parts/PickPeople.vue'
 import PointsPanel from './parts/PointsPanel.vue'
 import RunningOrder from './parts/RunningOrder.vue'
 import TeamsPanel from './parts/TeamsPanel.vue'
@@ -41,7 +46,10 @@ const picked = ref<string[]>([])
 const next = computed(() => host.value?.items.find((item) => item.id === nextId.value) ?? null)
 function suggestTeams() {
   if (!next.value || next.value.format === 'final' || !host.value) return
-  picked.value = FORMATS[next.value.format].suits === 'pair' ? suggestPair(teams.value, host.value.history) : teams.value.map((team) => team.id)
+  // Teams with nobody on them sit out, unless that leaves too few to play.
+  const staffed = teams.value.filter((team) => view.value!.players.some((player) => player.teamId === team.id))
+  const ready = staffed.length > 1 ? staffed : teams.value
+  picked.value = FORMATS[next.value.format].suits === 'pair' ? suggestPair(ready, host.value.history) : ready.map((team) => team.id)
 }
 watch(
   () => [host.value?.history.length, host.value?.items.map((item) => item.id).join()],
@@ -50,7 +58,8 @@ watch(
     if (length !== oldLength || !next.value) nextId.value = nextItem(host.value.items, host.value.history)?.id ?? ''
   },
 )
-watch(() => [nextId.value, teams.value.map((team) => team.id).join(), host.value?.history.length], suggestTeams)
+const staffing = computed(() => teams.value.map((team) => `${team.id}${view.value!.players.some((player) => player.teamId === team.id)}`).join())
+watch(() => [nextId.value, staffing.value, host.value?.history.length], suggestTeams)
 const toggleTeam = (id: string) => (picked.value = picked.value.includes(id) ? picked.value.filter((each) => each !== id) : [...picked.value, id])
 const topTwo = () => (picked.value = [...teams.value].sort((a, b) => b.score - a.score).slice(0, 2).map((team) => team.id))
 
@@ -58,6 +67,46 @@ function startNext() {
   act({ do: 'start', itemId: nextId.value, teams: picked.value })
   panel.value = null
   scrollTo({ top: 0 })
+}
+
+// Who's on the buzzers for this round, suggested until the host changes it.
+const contestants = ref<string[]>([])
+watch(
+  () => [round.value?.id, view.value?.players.map((player) => `${player.id}${player.teamId}`).join()],
+  () => {
+    if (view.value && round.value?.showAt === null) contestants.value = fairPick(view.value)
+  },
+)
+
+/** The round the host has said they're done with. */
+const finishedId = ref('')
+const finished = computed(() => !!round.value && finishedId.value === round.value.id)
+/** A Feud round is done once the points are out. */
+const done = computed(() => finished.value || (round.value?.format === 'feud' && (host.value?.round?.state as FeudState | undefined)?.stage === 'over'))
+
+const cue = computed(() =>
+  view.value?.host ? cueFor({ view: view.value, now: now.value, next: next.value, picked: picked.value, contestants: contestants.value, finished: finished.value }) : null,
+)
+function press(button: CueButton) {
+  const { run } = button
+  if (Array.isArray(run)) run.forEach((action) => act(action))
+  else if (run === 'next') startNext()
+  else if (run === 'arm') act({ do: 'arm', contestants: contestants.value })
+  else if (run === 'finish') finish()
+  else if (run === 'resume') finishedId.value = ''
+  else if (run === 'points' || run === 'buzzer') panel.value = run
+  else tab.value = run
+  if (button.finish) finish()
+}
+function finish() {
+  finishedId.value = round.value?.id ?? ''
+}
+
+/** In a Feud round the X has to count, so it does whatever the wrong button would. */
+function bigX() {
+  const stage = round.value?.format === 'feud' && round.value.showAt !== null && (host.value?.round?.state as FeudState).stage
+  if (stage && stage !== 'over') act({ do: 'move', move: { kind: 'strike' } })
+  else act({ do: 'sound', kind: 'strike' })
 }
 
 function newNight() {
@@ -70,10 +119,9 @@ function newNight() {
   <main v-else-if="!view || !host" class="host"><p>Connecting to {{ code }}.</p></main>
 
   <main v-else class="host">
-    <header>
+    <header v-if="tab !== 'game' || !round">
       <p class="room">{{ code }}</p>
       <a class="btn" :href="links.screen(code)" target="_blank" rel="noopener">Open the big screen</a>
-      <button class="btn" :disabled="!host.canUndo" @click="act({ do: 'undo' })">Undo</button>
     </header>
     <nav aria-label="Host remote">
       <button v-for="[id, name] in TABS" :key="id" :aria-current="tab === id ? 'page' : undefined" @click="tab = id">{{ name }}</button>
@@ -84,59 +132,61 @@ function newNight() {
     <!-- Game -->
     <section v-if="tab === 'game'" class="part">
       <LineUp v-if="round" :view="view" />
-      <div v-if="round && host.round" class="stack live">
+      <div v-if="round && host.round" class="stack">
         <div>
           <p class="soft">Round {{ round.number }}, {{ round.label }}</p>
-          <h1>{{ host.round.item.text }}</h1>
+          <h1 :class="{ long: host.round.item.text.length > 45 }">{{ host.round.item.text }}</h1>
         </div>
         <template v-if="round.showAt === null">
-          <p>Only you can see the question so far.</p>
-          <button v-if="FORMATS[round.format].buzzerShows" class="btn main wide" @click="panel = 'buzzer'">Choose who buzzes</button>
-          <button :class="['btn', 'wide', { main: !FORMATS[round.format].buzzerShows }]" @click="act({ do: 'show' })">{{ FORMATS[round.format].buzzerShows ? 'Show it without the buzzer' : 'Show it to everyone' }}</button>
+          <p>Only you can see this so far.</p>
+          <template v-if="FORMATS[round.format].buzzerShows">
+            <PickPeople v-model="contestants" :view="view" />
+            <div class="chips"><button class="btn quiet" @click="act({ do: 'show' })">Show it without the buzzer</button></div>
+          </template>
         </template>
         <component :is="REMOTES[round.format]" v-else :key="round.id" :view="view" :act="act" />
       </div>
 
-      <div v-if="host.items.length" :class="['stack', { after: round }]">
-        <h2>{{ round ? 'Up next' : view.scene === 'final' ? 'The final. Up next' : 'Up next' }}</h2>
-        <template v-if="next">
-          <p><strong>{{ next.text }}</strong><br /><span class="soft">{{ label(next) }}{{ next.format === 'final' ? '. Shows the title and the scores.' : `. ${FORMATS[next.format].blurb}` }}</span></p>
-          <fieldset v-if="next.format !== 'final'">
-            <legend>Who's playing?</legend>
+      <component :is="round && !done ? 'details' : 'div'" v-if="host.items.length" :class="{ after: round, more: round && !done }">
+        <summary v-if="round && !done">Skip to another round, or show the scores</summary>
+        <div class="stack">
+          <template v-if="next">
+            <div>
+              <p class="soft">Next, {{ label(next) }}</p>
+              <h2>{{ next.text }}</h2>
+              <p v-if="next.format !== 'final'" class="soft">{{ FORMATS[next.format].blurb }}</p>
+            </div>
+            <fieldset v-if="next.format !== 'final'">
+              <legend>Who's playing?</legend>
+              <div class="chips">
+                <button v-for="team in teams" :key="team.id" class="btn" :aria-pressed="picked.includes(team.id)" :style="picked.includes(team.id) ? chip(view, team.id) : {}" @click="toggleTeam(team.id)">{{ team.name }}, {{ team.score }}</button>
+                <template v-if="teams.length > 2">
+                  <button class="btn quiet" @click="picked = teams.map((team) => team.id)">All teams</button>
+                  <button class="btn quiet" @click="topTwo">Top two</button>
+                </template>
+              </div>
+            </fieldset>
+            <button v-if="round && !done" class="btn wide" :disabled="next.format !== 'final' && !picked.length" @click="startNext">Leave this round and start it</button>
+          </template>
+          <details class="more" :open="!next || undefined">
+            <summary>Choose a different round</summary>
+            <ol class="jump">
+              <li v-for="item in host.items" :key="item.id">
+                <button :aria-pressed="item.id === nextId" :class="{ done: isPlayed(item), final: item.format === 'final' }" @click="nextId = item.id">{{ item.text }}<span>{{ label(item) }}{{ isPlayed(item) ? ', played' : '' }}</span></button>
+              </li>
+            </ol>
+          </details>
+          <fieldset>
+            <legend>Put on the big screen</legend>
             <div class="chips">
-              <button v-for="team in teams" :key="team.id" class="btn" :aria-pressed="picked.includes(team.id)" :style="picked.includes(team.id) ? chip(view, team.id) : {}" @click="toggleTeam(team.id)">{{ team.name }}, {{ team.score }}</button>
-              <template v-if="teams.length > 2">
-                <button class="btn quiet" @click="picked = teams.map((team) => team.id)">All teams</button>
-                <button class="btn quiet" @click="topTwo">Top two</button>
-              </template>
+              <button class="btn quiet" :aria-pressed="view.scene === 'scores'" @click="act({ do: 'scene', scene: 'scores' })">Scores</button>
+              <button class="btn quiet" :aria-pressed="view.scene === 'lobby'" @click="act({ do: 'scene', scene: 'lobby' })">Lobby</button>
+              <button class="btn quiet" :aria-pressed="view.scene === 'winner'" @click="act({ do: 'scene', scene: 'winner' })">Winner</button>
             </div>
           </fieldset>
-          <button :class="['btn', 'wide', { main: !round }]" :disabled="next.format !== 'final' && !picked.length" @click="startNext">{{ next.format === 'final' ? 'Start the final' : round ? 'Leave this round and start it' : 'Bring the teams up' }}</button>
-        </template>
-        <p v-else>That's the whole running order. Tap one below to play it again, or add a spare in Rounds.</p>
-        <details :open="!next || undefined">
-          <summary>Jump to another round</summary>
-          <ol class="jump">
-            <li v-for="item in host.items" :key="item.id">
-              <button :aria-pressed="item.id === nextId" :class="{ done: isPlayed(item), final: item.format === 'final' }" @click="nextId = item.id">{{ item.text }}<span>{{ label(item) }}{{ isPlayed(item) ? ', played' : '' }}</span></button>
-            </li>
-          </ol>
-        </details>
-      </div>
-      <div v-else-if="!round" class="stack">
-        <h1>Add some rounds first</h1>
-        <button class="btn main" @click="tab = 'rounds'">Go to rounds</button>
-      </div>
-
-      <div class="stack after">
-        <h2>{{ round ? 'Leave the round' : 'On the big screen' }}</h2>
-        <div class="chips">
-          <button class="btn quiet" :aria-pressed="view.scene === 'scores'" @click="act({ do: 'scene', scene: 'scores' })">Show the scores</button>
-          <button class="btn quiet" :aria-pressed="view.scene === 'lobby'" @click="act({ do: 'scene', scene: 'lobby' })">Show the lobby</button>
-          <button class="btn quiet" :aria-pressed="view.scene === 'winner'" @click="act({ do: 'scene', scene: 'winner' })">Crown the winner</button>
-          <button class="btn quiet" @click="newNight">Start a new night</button>
+          <div v-if="!round" class="chips"><button class="btn quiet" @click="newNight">Start a new night</button></div>
         </div>
-      </div>
+      </component>
     </section>
 
     <!-- Teams -->
@@ -151,18 +201,20 @@ function newNight() {
         <PointsPanel v-if="panel === 'points'" :view="view" :act="act" />
         <BuzzerPanel v-else :key="round?.id" :view="view" :act="act" :now="now" />
       </div>
+      <CueBar v-else-if="tab === 'game' && cue" :view="view" :cue="cue" @press="press" />
       <div class="keys">
+        <button :disabled="!host.canUndo" @click="act({ do: 'undo' })">Undo</button>
         <button :aria-expanded="panel === 'points'" @click="toggle('points')">Points</button>
         <button :aria-expanded="panel === 'buzzer'" @click="toggle('buzzer')">Buzzer</button>
         <button @click="act({ do: 'sound', kind: 'reveal' })">Bell</button>
-        <button class="x" @click="act({ do: 'sound', kind: 'strike' })">Big X</button>
+        <button class="x" @click="bigX">Big X</button>
       </div>
     </aside>
   </main>
 </template>
 
 <style scoped>
-.host { max-width: 40rem; margin: 0 auto; padding: 12px 16px 120px; }
+.host { max-width: 40rem; margin: 0 auto; padding: 12px 16px 280px; }
 header { display: flex; align-items: center; gap: 8px; }
 .room { font-size: 1.6rem; font-weight: 800; letter-spacing: 0.06em; margin-right: auto; }
 header .btn { font-size: 0.95rem; padding: 6px 12px; }
@@ -170,13 +222,13 @@ nav { position: sticky; top: 0; z-index: 2; display: grid; grid-template-columns
 nav button { min-height: 48px; border: 0; background: none; font-weight: 650; }
 nav button[aria-current] { background: var(--ink); color: var(--paper); }
 .bar { margin: 12px 0 0; padding: 10px 14px; border-radius: 8px; background: var(--wrong); color: #fff; font-weight: 650; }
-.part { display: grid; gap: 16px; padding-top: 18px; }
+.part { display: grid; gap: 12px; padding-top: 12px; }
 .part > * { min-width: 0; }
 h1 { font-size: 1.7rem; }
+h1.long { font-size: 1.25rem; }
 h2 { font-size: 1.4rem; }
 .after { margin-top: 14px; padding-top: 18px; border-top: 2px solid var(--ink); }
 .btn[aria-pressed='true'].quiet { border-color: var(--ink); }
-summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
 .jump button { width: 100%; min-height: 52px; padding: 8px 12px; display: grid; border: 2px solid transparent; border-bottom-color: var(--shade); background: none; text-align: left; font-weight: 650; overflow-wrap: anywhere; }
 .jump span { font-weight: 400; font-size: 0.95rem; }
 .jump .done { color: var(--soft); }
@@ -184,8 +236,8 @@ summary { min-height: 44px; display: flex; align-items: center; cursor: pointer;
 .jump button[aria-pressed='true'] { border-color: var(--action); border-radius: 8px; }
 .dock { position: fixed; z-index: 5; inset: auto 0 0; max-width: 40rem; margin: 0 auto; background: var(--paper); border-top: 2px solid var(--ink); padding-bottom: env(safe-area-inset-bottom); }
 .panel { max-height: 62dvh; overflow-y: auto; padding: 14px 16px; border-bottom: 2px solid var(--shade); }
-.keys { display: grid; grid-template-columns: repeat(4, 1fr); }
-.keys button { min-height: 58px; border: 0; background: none; font-weight: 700; }
+.keys { display: grid; grid-template-columns: repeat(5, 1fr); }
+.keys button { min-height: 52px; padding: 0; border: 0; background: none; font-weight: 700; }
 .keys button:active { background: var(--shade); }
 .keys button[aria-expanded='true'] { background: var(--ink); color: var(--paper); }
 .keys .x { color: var(--wrong); }
