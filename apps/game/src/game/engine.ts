@@ -1,9 +1,18 @@
-/** The rules of the game as pure functions, shared by the room Worker, the pages and the tests. */
+/**
+ * The game as pure functions, shared by the room Worker, the pages and the tests. The host is the referee:
+ * this keeps the props working and never insists on what comes next.
+ */
 
-import { ANSWER_LIMIT, MAX_ANSWERS, MAX_QUESTIONS, QUESTION_LIMIT, ROUND_POINTS, rank, total } from './questions'
-import type { Answer, Question } from './questions'
+import { FORMATS, FORMAT_IDS } from './formats'
+import type { FormatId, FormatMove, FormatState, RoundItem } from './formats'
+import { RuleError, TEXT_LIMIT, tidy } from './formats/format'
+import type { Context, Effect } from './formats/format'
+import { BIGGEST } from './numbers'
 import { STYLE_IDS, STYLES } from './styles'
 import type { StyleId } from './styles'
+
+export { RuleError }
+export type { Effect }
 
 export interface Team {
   id: string
@@ -16,7 +25,7 @@ export interface Player {
   id: string
   name: string
   teamId: string | null
-  /** How many face-offs they have been in, so the next one can go to somebody else. */
+  /** How many times they have been on the buzzer, so the next go can be somebody else's. */
   turns: number
 }
 
@@ -26,62 +35,72 @@ export interface Buzz {
   ms: number
 }
 
-export interface Faceoff {
+/** The buzzer works on its own, in any round or between them. */
+export interface Buzzer {
   id: string
   contestants: string[]
-  /** Server time when every buzzer unlocks and the question appears. */
+  /** Server time when every buzzer unlocks. */
   openAt: number
   /** Fastest first. */
   buzzes: Buzz[]
   /** When the order becomes final: a moment after the first buzz, so a slow connection can still catch up. */
   settleAt: number | null
   settled: boolean
+  /** On the big screen and the phones. The host keeps seeing the order after it comes down. */
+  up: boolean
 }
 
-/**
- * ready: the teams are up and nobody has seen the question. faceoff: buzzers. play: one team is guessing.
- * steal: the other team gets one go. over: the points have been given out.
- */
-export type Stage = 'ready' | 'faceoff' | 'play' | 'steal' | 'over'
+/** A place in the running order where the final starts. It has no rules of its own. */
+export interface FinalItem {
+  id: string
+  format: 'final'
+  text: string
+}
+
+export type Item = RoundItem | FinalItem
 
 export interface Round {
-  questionId: string
+  id: string
+  /** A copy, so changing the running order never disturbs the round being played. */
+  item: RoundItem
   teams: string[]
-  stage: Stage
-  revealed: number[]
-  bank: number
-  strikes: number
-  /** The team that is guessing. */
+  /** Server time when the question appears, or null while only the host can see it. */
+  showAt: number | null
   control: string | null
-  winner: string | null
-  faceoff: Faceoff | null
+  state: FormatState
 }
 
 export interface Played {
-  questionId: string
+  itemId: string
+  format: Item['format']
   teams: string[]
-  winner: string | null
-  points: number
 }
 
-export type Scene = 'lobby' | 'round' | 'scores' | 'winner'
+export type Scene = 'lobby' | 'round' | 'scores' | 'final' | 'winner'
 
 /** Everything an undo puts back. */
 export interface Table {
   scene: Scene
+  /** What the title says when the final starts. */
+  finalText: string
   teams: Team[]
   round: Round | null
   history: Played[]
 }
 
 interface Snapshot extends Table {
+  buzzer: Buzzer | null
   seats: Record<string, string | null>
 }
 
 export interface Game extends Table {
+  version: 2
   code: string
   players: Player[]
-  questions: Question[]
+  items: Item[]
+  buzzer: Buzzer | null
+  /** Secret guesses by round, then player. Outside the undo, so undoing a tap never loses one. */
+  guesses: Record<string, Record<string, number>>
   undo: Snapshot[]
 }
 
@@ -90,35 +109,27 @@ export type Action =
   | { do: 'editTeam'; teamId: string; name?: string; style?: StyleId }
   | { do: 'removeTeam'; teamId: string }
   | { do: 'score'; teamId: string; score: number }
+  | { do: 'points'; teamId: string; points: number }
   | { do: 'seat'; playerId: string; teamId: string | null }
   | { do: 'shuffle' }
   | { do: 'removePlayer'; playerId: string }
-  | { do: 'questions'; questions: Question[] }
-  | { do: 'startRound'; questionId: string; teams: string[] }
-  | { do: 'arm'; contestants: string[] }
-  | { do: 'play'; teamId: string }
-  | { do: 'reveal'; index: number }
-  | { do: 'strike' }
-  | { do: 'award'; teamId: string | null }
+  | { do: 'items'; items: Item[] }
+  | { do: 'start'; itemId: string; teams: string[] }
+  | { do: 'show' }
+  | { do: 'control'; teamId: string | null }
+  | { do: 'move'; move: FormatMove }
+  | { do: 'arm'; contestants: string[]; again?: boolean }
+  | { do: 'clearBuzzer' }
+  | { do: 'sound'; kind: 'reveal' | 'strike' }
   | { do: 'scene'; scene: 'lobby' | 'scores' | 'winner' }
   | { do: 'undo' }
-  | { do: 'reset' }
-  | { do: 'testSound' }
-
-/** Something worth a noise on the big screen. */
-export type Effect =
-  | { kind: 'reveal' }
-  | { kind: 'strike'; count: number }
-  | { kind: 'buzz' }
-  | { kind: 'award' }
-  | { kind: 'teams' }
-  | { kind: 'winner' }
+  | { do: 'newNight' }
 
 export const MAX_TEAMS = 12
 export const MAX_PLAYERS = 60
+export const MAX_ITEMS = 80
 export const NAME_LIMIT = 20
 export const TEAM_NAME_LIMIT = 24
-export const MAX_STRIKES = 3
 /** Three, two, one, plus a moment for the message to reach every phone. */
 export const COUNTDOWN_MS = 3600
 /** How long to wait for a faster tap that is still on its way. */
@@ -127,20 +138,28 @@ export const SETTLE_MS = 700
 export const MAX_LAG_MS = 2000
 const UNDO_STEPS = 25
 
-export class RuleError extends Error {}
-
 export type Random = () => number
 export type NewId = () => string
 
 export function createGame(code: string, newId: NewId): Game {
-  const game: Game = { code, scene: 'lobby', teams: [], round: null, history: [], players: [], questions: [], undo: [] }
+  const game: Game = {
+    version: 2,
+    code,
+    scene: 'lobby',
+    finalText: '',
+    teams: [],
+    round: null,
+    history: [],
+    players: [],
+    items: [],
+    buzzer: null,
+    guesses: {},
+    undo: [],
+  }
   addTeam(game, newId)
   addTeam(game, newId)
   return game
 }
-
-const tidy = (text: unknown, limit: number) =>
-  (typeof text === 'string' ? text : '').replace(/\s+/g, ' ').trim().slice(0, limit).trim()
 
 function addTeam(game: Game, newId: NewId) {
   if (game.teams.length >= MAX_TEAMS) throw new RuleError(`${MAX_TEAMS} teams is the most that fits.`)
@@ -156,14 +175,28 @@ function team(game: Game, id: string): Team {
   return found
 }
 
-function liveRound(game: Game, ...stages: Stage[]): Round {
+function setScore(target: Team, score: number) {
+  if (!Number.isInteger(score) || Math.abs(score) > 1_000_000) throw new RuleError('Points are whole numbers, up to a million.')
+  target.score = score
+}
+
+function live(game: Game): Round {
   if (!game.round) throw new RuleError('Start a round first.')
-  if (stages.length && !stages.includes(game.round.stage)) throw new RuleError("That doesn't work at this point in the round.")
   return game.round
 }
 
-export function questionOf(game: Pick<Game, 'questions'>, round: Round): Question {
-  return game.questions.find((question) => question.id === round.questionId)!
+/** What a format gets to work with. */
+export function contextOf(game: Game, round: Round): Context<RoundItem, FormatState> {
+  return {
+    item: round.item,
+    state: round.state,
+    teams: round.teams,
+    control: round.control,
+    setControl: (teamId) => (round.control = teamId),
+    addScore: (teamId, points) => setScore(team(game, teamId), team(game, teamId).score + points),
+    players: game.players.flatMap(({ id, teamId }) => (teamId && round.teams.includes(teamId) ? [{ id, teamId }] : [])),
+    guesses: game.guesses[round.id] ?? {},
+  }
 }
 
 /** Adds a player, or renames one who is already in. */
@@ -179,62 +212,63 @@ export function join(game: Game, id: string, name: unknown) {
   game.players.push({ id, name: clean, teamId: null, turns: 0 })
 }
 
-function cleanQuestions(input: unknown): Question[] {
-  if (!Array.isArray(input)) throw new RuleError("Those questions didn't make sense.")
-  if (input.length > MAX_QUESTIONS) throw new RuleError(`${MAX_QUESTIONS} questions is the most one game holds.`)
+export function cleanItems(input: unknown): Item[] {
+  if (!Array.isArray(input)) throw new RuleError("That running order didn't make sense.")
+  if (input.length > MAX_ITEMS) throw new RuleError(`${MAX_ITEMS} rounds is the most one game holds.`)
   const ids = new Set<string>()
-  return input.map((raw: Partial<Question>) => {
-    const id = tidy(raw?.id, 40)
-    const text = tidy(raw?.text, QUESTION_LIMIT)
-    if (!id || ids.has(id) || !text || !Array.isArray(raw.answers)) throw new RuleError('Every question needs some words.')
-    ids.add(id)
-    if (raw.answers.length < 1 || raw.answers.length > MAX_ANSWERS) {
-      throw new RuleError(`"${text}" needs between 1 and ${MAX_ANSWERS} answers.`)
-    }
-    const answers = raw.answers.map((answer: Partial<Answer>) => {
-      const words = tidy(answer?.text, ANSWER_LIMIT)
-      const points = answer?.points
-      if (!words) throw new RuleError(`"${text}" has an answer with no words.`)
-      if (typeof points !== 'number' || !Number.isInteger(points) || points < 0) {
-        throw new RuleError(`"${words}" needs a whole number of points.`)
-      }
-      return { text: words, points }
-    })
-    if (total(answers) !== ROUND_POINTS) throw new RuleError(`"${text}" adds up to ${total(answers)}, not ${ROUND_POINTS}.`)
-    return { id, text, answers: rank(answers) }
+  return input.map((raw: Record<string, unknown> | null) => {
+    const base = { id: tidy(raw?.id, 40), text: tidy(raw?.text, TEXT_LIMIT) }
+    if (!raw || !base.id || ids.has(base.id)) throw new RuleError("That running order didn't make sense.")
+    ids.add(base.id)
+    if (raw.format === 'final') return { ...base, format: 'final' as const, text: base.text || 'The final' }
+    if (!FORMAT_IDS.includes(raw.format as FormatId)) throw new RuleError("That kind of round doesn't exist.")
+    return FORMATS[raw.format as FormatId].clean(raw, base)
   })
 }
 
 function snapshot(game: Game): Snapshot {
   return structuredClone({
     scene: game.scene,
+    finalText: game.finalText,
     teams: game.teams,
     round: game.round,
     history: game.history,
+    buzzer: game.buzzer,
     seats: Object.fromEntries(game.players.map((player) => [player.id, player.teamId])),
   })
 }
 
-/** Runs one thing the host tapped. Throws a RuleError, and changes nothing that matters, when it isn't allowed. */
+function undo(game: Game) {
+  const before = game.undo.pop()
+  if (!before) throw new RuleError('Nothing left to undo.')
+  const { seats, buzzer, ...table } = before
+  Object.assign(game, table)
+  // Keep taps that came in since. Never bring back a buzzer nobody had pressed yet, or it would open with no warning.
+  if (buzzer?.id === game.buzzer?.id) game.buzzer = game.buzzer && buzzer && { ...game.buzzer, up: buzzer.up }
+  else game.buzzer = buzzer?.settled ? buzzer : null
+  for (const player of game.players) {
+    const seat = seats[player.id]
+    if (seat !== undefined) player.teamId = seat
+    if (player.teamId && !game.teams.some((candidate) => candidate.id === player.teamId)) player.teamId = null
+  }
+}
+
+/** Runs one thing the host tapped. Throws a RuleError when it can't be done. */
 export function act(game: Game, action: Action, now: number, newId: NewId, random: Random = Math.random): Effect[] {
-  if (action.do === 'testSound') return [{ kind: 'reveal' }]
+  if (action.do === 'sound') return action.kind === 'strike' ? [{ kind: 'strike', count: 1 }] : [{ kind: 'reveal' }]
   if (action.do === 'undo') {
-    const before = game.undo.pop()
-    if (!before) throw new RuleError('Nothing left to undo.')
-    const { seats, ...table } = before
-    Object.assign(game, table)
-    for (const player of game.players) {
-      const seat = seats[player.id]
-      if (seat !== undefined) player.teamId = seat
-      if (player.teamId && !game.teams.some((candidate) => candidate.id === player.teamId)) player.teamId = null
-    }
+    undo(game)
     return []
   }
   const before = snapshot(game)
   const effects = run(game, action, now, newId, random)
-  // Questions and removed people aren't in the snapshot, so undoing them would only confuse.
-  if (action.do !== 'questions' && action.do !== 'removePlayer') game.undo = [...game.undo, before].slice(-UNDO_STEPS)
+  // The running order and removed people aren't in the snapshot, so undoing them would only confuse.
+  if (action.do !== 'items' && action.do !== 'removePlayer') game.undo = [...game.undo, before].slice(-UNDO_STEPS)
   return effects
+}
+
+const lower = (game: Game) => {
+  if (game.buzzer) game.buzzer.up = false
 }
 
 function run(game: Game, action: Action, now: number, newId: NewId, random: Random): Effect[] {
@@ -245,31 +279,34 @@ function run(game: Game, action: Action, now: number, newId: NewId, random: Rand
 
     case 'editTeam': {
       const target = team(game, action.teamId)
+      if (action.style !== undefined && !STYLE_IDS.includes(action.style)) throw new RuleError("That look doesn't exist.")
       if (action.name !== undefined) {
         const name = tidy(action.name, TEAM_NAME_LIMIT)
         if (!name) throw new RuleError('A team needs a name.')
         target.name = name
       }
-      if (action.style !== undefined) {
-        if (!STYLE_IDS.includes(action.style)) throw new RuleError("That look doesn't exist.")
-        target.style = action.style
-      }
+      if (action.style !== undefined) target.style = action.style
       return []
     }
 
     case 'removeTeam': {
       const target = team(game, action.teamId)
       if (game.teams.length === 1) throw new RuleError('You need at least one team.')
-      if (game.round?.teams.includes(target.id)) throw new RuleError("They're playing right now. Finish the round first.")
+      if (game.round?.teams.includes(target.id)) throw new RuleError("They're playing right now. Leave the round first.")
       game.teams = game.teams.filter((candidate) => candidate !== target)
       for (const player of game.players) if (player.teamId === target.id) player.teamId = null
       return []
     }
 
     case 'score':
-      if (!Number.isInteger(action.score) || Math.abs(action.score) > 100_000) throw new RuleError('A score is a whole number.')
-      team(game, action.teamId).score = action.score
+      setScore(team(game, action.teamId), action.score)
       return []
+
+    case 'points': {
+      const target = team(game, action.teamId)
+      setScore(target, target.score + action.points)
+      return action.points > 0 ? [{ kind: 'award' }] : []
+    }
 
     case 'seat': {
       const player = game.players.find((candidate) => candidate.id === action.playerId)
@@ -292,106 +329,90 @@ function run(game: Game, action: Action, now: number, newId: NewId, random: Rand
       game.players = game.players.filter((player) => player.id !== action.playerId)
       return []
 
-    case 'questions': {
-      const questions = cleanQuestions(action.questions)
-      const live = game.round && questionOf(game, game.round)
-      if (live) {
-        const after = questions.find((question) => question.id === live.id)
-        if (JSON.stringify(after) !== JSON.stringify(live)) {
-          throw new RuleError("That question is on the board right now. Change it after the round.")
-        }
-      }
-      game.questions = questions
+    case 'items':
+      game.items = cleanItems(action.items)
       return []
-    }
 
-    case 'startRound': {
-      if (game.round && game.round.stage !== 'over') throw new RuleError('Finish this round first.')
-      if (!game.questions.some((question) => question.id === action.questionId)) throw new RuleError('Pick a question.')
+    case 'start': {
+      const item = game.items.find((candidate) => candidate.id === action.itemId)
+      if (!item) throw new RuleError('Pick a round.')
+      if (item.format === 'final') {
+        lower(game)
+        game.round = null
+        game.scene = 'final'
+        game.finalText = item.text
+        game.history.push({ itemId: item.id, format: 'final', teams: [] })
+        return [{ kind: 'final' }]
+      }
       const teams = [...new Set(action.teams)].map((id) => team(game, id).id)
-      if (teams.length < 1 || teams.length > 2) throw new RuleError('A round is for one team or two.')
+      if (!teams.length) throw new RuleError('Pick at least one team.')
+      lower(game)
+      const format = FORMATS[item.format]
+      const copy = structuredClone(item)
       game.round = {
-        questionId: action.questionId,
+        id: newId(),
+        item: copy,
         teams,
-        stage: 'ready',
-        revealed: [],
-        bank: 0,
-        strikes: 0,
+        showAt: format.instant ? now : null,
         control: null,
-        winner: null,
-        faceoff: null,
+        state: format.start(copy, random),
       }
       game.scene = 'round'
+      game.history.push({ itemId: item.id, format: item.format, teams })
       return [{ kind: 'teams' }]
     }
 
+    case 'show': {
+      const round = live(game)
+      round.showAt ??= now
+      return []
+    }
+
+    case 'control': {
+      const round = live(game)
+      if (action.teamId !== null && !round.teams.includes(action.teamId)) throw new RuleError("That team isn't in this round.")
+      round.control = action.teamId
+      return []
+    }
+
+    case 'move': {
+      const round = live(game)
+      const effects = FORMATS[round.item.format].move(contextOf(game, round), action.move)
+      round.showAt ??= now
+      // Whatever the host just did belongs on the big screen, so the buzzer gets out of the way. A plain X doesn't.
+      if (action.move.kind !== 'strike') lower(game)
+      return effects
+    }
+
     case 'arm': {
-      const round = liveRound(game, 'ready', 'faceoff')
       const contestants = [...new Set(action.contestants)]
       if (!contestants.length) throw new RuleError('Pick who is buzzing.')
-      for (const id of contestants) {
-        const player = game.players.find((candidate) => candidate.id === id)
-        if (!player) throw new RuleError('One of those people has gone.')
-        // Buzzing again in the same round isn't another turn.
-        if (round.stage === 'ready') player.turns++
-      }
-      round.stage = 'faceoff'
-      round.faceoff = { id: newId(), contestants, openAt: now + COUNTDOWN_MS, buzzes: [], settleAt: null, settled: false }
+      const players = contestants.map((id) => game.players.find((candidate) => candidate.id === id))
+      if (players.some((player) => !player)) throw new RuleError('One of those people has gone.')
+      if (!action.again) for (const player of players) player!.turns++
+      const openAt = now + COUNTDOWN_MS
+      game.buzzer = { id: newId(), contestants, openAt, buzzes: [], settleAt: null, settled: false, up: true }
+      if (game.round && FORMATS[game.round.item.format].buzzerShows) game.round.showAt ??= openAt
       return []
     }
 
-    case 'play': {
-      const round = liveRound(game, 'ready', 'faceoff', 'play', 'steal')
-      if (!round.teams.includes(action.teamId)) throw new RuleError("That team isn't in this round.")
-      round.stage = 'play'
-      round.control = action.teamId
-      round.strikes = 0
+    case 'clearBuzzer':
+      lower(game)
       return []
-    }
-
-    case 'reveal': {
-      const round = liveRound(game, 'faceoff', 'play', 'steal', 'over')
-      const answer = questionOf(game, round).answers[action.index]
-      if (!answer) throw new RuleError("That answer isn't on the board.")
-      if (round.stage === 'faceoff' && now < round.faceoff!.openAt) throw new RuleError('Wait for the countdown.')
-      if (round.revealed.includes(action.index)) throw new RuleError("That one's already up.")
-      round.revealed.push(action.index)
-      // Once the points are given out, the rest of the board is only for show.
-      if (round.stage !== 'over') round.bank += answer.points
-      return [{ kind: 'reveal' }]
-    }
-
-    case 'strike': {
-      const round = liveRound(game, 'faceoff', 'play', 'steal')
-      // Only the team playing the board collects strikes. A miss at the buzzer or on a steal is one big X.
-      if (round.stage !== 'play') return [{ kind: 'strike', count: 1 }]
-      if (round.strikes >= MAX_STRIKES) throw new RuleError("That's already three. Give the points to a team.")
-      round.strikes++
-      if (round.strikes === MAX_STRIKES && round.teams.length === 2) round.stage = 'steal'
-      return [{ kind: 'strike', count: round.strikes }]
-    }
-
-    case 'award': {
-      const round = liveRound(game, 'faceoff', 'play', 'steal')
-      if (action.teamId !== null && !round.teams.includes(action.teamId)) throw new RuleError("That team isn't in this round.")
-      if (action.teamId !== null) team(game, action.teamId).score += round.bank
-      round.winner = action.teamId
-      round.stage = 'over'
-      game.history.push({ questionId: round.questionId, teams: round.teams, winner: action.teamId, points: round.bank })
-      return action.teamId === null ? [] : [{ kind: 'award' }]
-    }
 
     case 'scene':
       if (!['lobby', 'scores', 'winner'].includes(action.scene)) throw new RuleError("That screen doesn't exist.")
-      if (game.round && game.round.stage !== 'over') throw new RuleError('Finish this round first.')
+      lower(game)
       game.round = null
       game.scene = action.scene
       return action.scene === 'winner' ? [{ kind: 'winner' }] : []
 
-    case 'reset':
+    case 'newNight':
       for (const each of game.teams) each.score = 0
       for (const player of game.players) player.turns = 0
       game.history = []
+      game.guesses = {}
+      game.buzzer = null
       game.round = null
       game.scene = 'lobby'
       return []
@@ -401,35 +422,43 @@ function run(game: Game, action: Action, now: number, newId: NewId, random: Rand
   }
 }
 
+/** Takes a secret guess from a phone. They can change it until the host stops the guessing. */
+export function guess(game: Game, playerId: string, roundId: unknown, value: unknown) {
+  const round = game.round
+  const format = round && FORMATS[round.item.format]
+  if (!round || round.id !== roundId || round.showAt === null || !format?.takesGuesses?.(round.state)) {
+    throw new RuleError('Guessing has closed.')
+  }
+  if (!contextOf(game, round).players.some((player) => player.id === playerId)) throw new RuleError("Your team isn't in this round.")
+  if (typeof value !== 'number' || !Number.isFinite(value) || Math.abs(value) > BIGGEST) throw new RuleError('Type a number.')
+  ;(game.guesses[round.id] ??= {})[playerId] = value
+}
+
 /** Takes a tap from a phone. Returns false when it doesn't count, such as a second tap. */
-export function buzz(game: Game, playerId: string, faceoffId: unknown, ms: unknown, now: number): boolean {
-  const faceoff = game.round?.stage === 'faceoff' ? game.round.faceoff : null
-  if (!faceoff || faceoff.id !== faceoffId || !faceoff.contestants.includes(playerId)) return false
-  if (faceoff.buzzes.some((known) => known.playerId === playerId)) return false
+export function buzz(game: Game, playerId: string, buzzerId: unknown, ms: unknown, now: number): boolean {
+  const { buzzer } = game
+  if (!buzzer?.up || buzzer.id !== buzzerId || !buzzer.contestants.includes(playerId)) return false
+  if (buzzer.buzzes.some((known) => known.playerId === playerId)) return false
   if (typeof ms !== 'number' || !Number.isFinite(ms)) return false
-  const elapsed = now - faceoff.openAt
+  const elapsed = now - buzzer.openAt
   // Clocks are only matched to within a few milliseconds, so allow a little either side.
   if (elapsed < -250) return false
   const fair = Math.round(Math.max(0, Math.min(Math.max(ms, elapsed - MAX_LAG_MS), Math.max(0, elapsed) + 250)))
-  faceoff.buzzes.push({ playerId, ms: fair })
-  if (!faceoff.settled) {
-    faceoff.buzzes.sort((a, b) => a.ms - b.ms)
-    faceoff.settleAt ??= now + SETTLE_MS
-    if (faceoff.buzzes.length === faceoff.contestants.length) faceoff.settleAt = now
+  buzzer.buzzes.push({ playerId, ms: fair })
+  if (!buzzer.settled) {
+    buzzer.buzzes.sort((a, b) => a.ms - b.ms)
+    buzzer.settleAt ??= now + SETTLE_MS
+    if (buzzer.buzzes.length === buzzer.contestants.length) buzzer.settleAt = now
   }
   return true
 }
 
 /** Makes the buzzer order final once the wait is over. Returns true at the moment it does. */
 export function settle(game: Game, now: number): boolean {
-  const faceoff = game.round?.faceoff
-  if (!faceoff || faceoff.settled || faceoff.settleAt === null || now < faceoff.settleAt) return false
-  faceoff.settled = true
+  const { buzzer } = game
+  if (!buzzer || buzzer.settled || buzzer.settleAt === null || now < buzzer.settleAt) return false
+  buzzer.settled = true
   return true
-}
-
-export function otherTeam(round: Pick<Round, 'teams'>, teamId: string | null): string | null {
-  return round.teams.find((id) => id !== teamId) ?? null
 }
 
 /** Who has the highest score. More than one when it's a draw. */
@@ -438,15 +467,23 @@ export function leaders(teams: Team[]): Team[] {
   return teams.filter((each) => each.score === best)
 }
 
-/** Who should play next: whoever has played least, then whoever hasn't met yet. */
-export function suggestTeams(teams: Team[], history: Played[]): string[] {
+/** What's next in the running order: the first one after the latest that hasn't been played, or else the first anywhere. */
+export function nextItem(items: Item[], history: Played[]): Item | null {
+  const fresh = (item: Item) => !history.some((past) => past.itemId === item.id)
+  const at = items.findIndex((item) => item.id === history[history.length - 1]?.itemId)
+  return items.slice(at + 1).find(fresh) ?? items.find(fresh) ?? null
+}
+
+/** The two who should meet next: whoever has played least, then whoever hasn't met yet. */
+export function suggestPair(teams: Team[], history: Played[]): string[] {
   if (teams.length < 2) return teams.map((each) => each.id)
-  const played = (id: string) => history.filter((past) => past.teams.includes(id)).length
+  const past = history.filter((each) => each.format === 'feud')
+  const played = (id: string) => past.filter((each) => each.teams.includes(id)).length
   let best: string[] = []
   let bestCost = Infinity
   teams.forEach((a, i) =>
     teams.slice(i + 1).forEach((b) => {
-      const met = history.filter((past) => past.teams.includes(a.id) && past.teams.includes(b.id)).length
+      const met = past.filter((each) => each.teams.includes(a.id) && each.teams.includes(b.id)).length
       const cost = (played(a.id) + played(b.id)) * 100 + met
       if (cost < bestCost) {
         bestCost = cost

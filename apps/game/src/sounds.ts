@@ -80,6 +80,17 @@ export const sounds = {
   award() {
     ;[523, 659, 784, 1046].forEach((note, index) => play({ at: index * 0.09, type: 'triangle', from: note, volume: 0.3, length: 0.5 }))
   },
+  final() {
+    // A drum roll that speeds up into one big hit.
+    let at = 0
+    for (let i = 0; i < 22; i++) {
+      play({ at, type: 'triangle', from: 130, to: 62, volume: 0.12 + i * 0.014, length: 0.16 })
+      at += 0.13 - i * 0.0036
+    }
+    play({ at, type: 'sine', from: 98, to: 38, volume: 0.6, length: 1.5, hold: 0.1 })
+    for (const note of [262, 392, 523]) play({ at, type: 'sawtooth', from: note, volume: 0.11, length: 1.6, hold: 0.5 })
+    bell(1046, at, 0.2)
+  },
   winner() {
     const tune: [number, number][] = [[523, 0], [523, 0.16], [523, 0.32], [698, 0.48], [659, 0.8], [698, 0.96], [880, 1.12], [1046, 1.44]]
     for (const [note, at] of tune) {
