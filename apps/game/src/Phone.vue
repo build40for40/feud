@@ -1,0 +1,248 @@
+<script setup lang="ts">
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+
+import { leaders } from './game/engine'
+import { STYLES } from './game/styles'
+import Backdrop from './parts/Backdrop.vue'
+import Logo from './parts/Logo.vue'
+import TeamName from './parts/TeamName.vue'
+import { storage, useRoom } from './room'
+
+const props = defineProps<{ code: string }>()
+
+/** A tap before the buzzers open costs half a second, so hammering the button doesn't pay. */
+const PENALTY_MS = 500
+
+const token = storage.get('feud-player') ?? crypto.randomUUID()
+storage.set('feud-player', token)
+
+const { view, error, gone, online, now, serverNow, tell } = useRoom(props.code, 'player', token)
+const typed = ref(storage.get('feud-name') ?? '')
+const renaming = ref(false)
+
+const me = computed(() => view.value?.players.find((player) => player.id === view.value?.me) ?? null)
+const team = computed(() => view.value?.teams.find((each) => each.id === me.value?.teamId) ?? null)
+const mates = computed(() => (view.value?.players ?? []).filter((player) => team.value && player.teamId === team.value.id && player.id !== me.value?.id))
+const round = computed(() => view.value?.round ?? null)
+const faceoff = computed(() => (round.value?.stage === 'faceoff' ? round.value.faceoff : null))
+const mine = computed(() => !!me.value && !!faceoff.value?.contestants.includes(me.value.id))
+const questionUp = computed(() => !!round.value?.question && (!faceoff.value || now.value >= faceoff.value.openAt))
+const playing = computed(() => !!team.value && !!round.value?.teams.includes(team.value.id))
+const won = computed(() => view.value?.scene === 'winner' && !!team.value && leaders(view.value.teams).some((each) => each.id === team.value!.id))
+
+function join() {
+  const name = typed.value.trim()
+  if (!name) return
+  storage.set('feud-name', name)
+  if (tell({ t: 'join', name })) renaming.value = false
+}
+
+// The buzzer. Everything here is measured on this phone's own clock, from the moment it opened on this phone.
+const open = ref(false)
+const count = ref(0)
+const tapped = ref<number | null>(null)
+const early = ref(false)
+let openAt = 0
+let frame = 0
+
+watch(
+  () => (mine.value ? faceoff.value!.id : null),
+  (id) => {
+    cancelAnimationFrame(frame)
+    open.value = false
+    tapped.value = null
+    early.value = false
+    if (!id) return
+    // If the message was held up, the clock starts when it got here, not when it should have.
+    openAt = performance.now() + Math.max(0, faceoff.value!.openAt - serverNow())
+    const step = () => {
+      const left = openAt - performance.now()
+      count.value = Math.ceil(left / 1000)
+      open.value = left <= (early.value ? -PENALTY_MS : 0)
+      if (!open.value) frame = requestAnimationFrame(step)
+    }
+    step()
+  },
+)
+
+function tap() {
+  if (!mine.value || tapped.value !== null || faceoff.value?.buzzes.length) return
+  if (!open.value) {
+    early.value = true
+    return
+  }
+  const ms = performance.now() - openAt
+  if (!tell({ t: 'buzz', id: faceoff.value!.id, ms })) return
+  tapped.value = ms
+  navigator.vibrate?.(60)
+}
+
+function key(event: KeyboardEvent) {
+  if (!mine.value || event.repeat || (event.key !== ' ' && event.key !== 'Enter')) return
+  event.preventDefault()
+  tap()
+}
+
+const place = computed(() => (faceoff.value?.settled ? faceoff.value.buzzes.findIndex((each) => each.playerId === me.value?.id) : -1))
+const PLACES = ['First!', 'Second', 'Third', 'Fourth', 'Fifth']
+const verdict = computed(() => {
+  if (place.value >= 0) return PLACES[place.value] ?? `Number ${place.value + 1}`
+  if (tapped.value !== null) return 'Buzzed!'
+  if (faceoff.value?.settled) return 'Too slow'
+  return ''
+})
+const seconds = (ms: number) => `${(ms / 1000).toFixed(2)} seconds`
+
+// Keep the screen awake: a sleeping phone is a missed face-off.
+let lock: WakeLockSentinel | null = null
+async function stayAwake() {
+  if (document.visibilityState !== 'visible') return
+  try {
+    lock = await navigator.wakeLock?.request('screen')
+  } catch {
+    // Low battery mode says no. They'll have to keep tapping.
+  }
+}
+onMounted(() => {
+  void stayAwake()
+  document.addEventListener('visibilitychange', stayAwake)
+  addEventListener('keydown', key)
+})
+onUnmounted(() => {
+  cancelAnimationFrame(frame)
+  document.removeEventListener('visibilitychange', stayAwake)
+  removeEventListener('keydown', key)
+  void lock?.release()
+})
+</script>
+
+<template>
+  <main v-if="gone" class="plain">
+    <Logo class="brand" />
+    <h1>{{ gone }}</h1>
+    <a class="btn main" href="?">Try another code</a>
+  </main>
+
+  <main v-else-if="!view" class="plain"><p>Connecting to {{ code }}.</p></main>
+
+  <main v-else-if="!me || renaming" class="plain">
+    <Logo class="brand" />
+    <form @submit.prevent="join">
+      <h1>{{ me ? 'Change your name' : "What's your name?" }}</h1>
+      <label class="sr" for="name">Your name</label>
+      <input id="name" v-model="typed" class="field big" maxlength="20" autocomplete="given-name" />
+      <button class="btn main wide" type="submit" :disabled="!typed.trim()">{{ me ? 'Save name' : 'Join the game' }}</button>
+      <p v-if="error" class="error" role="alert">{{ error }}</p>
+    </form>
+  </main>
+
+  <main v-else :class="['phone', { lit: team }]">
+    <Backdrop v-if="team" :look="team.style" />
+
+    <header>
+      <button class="me" @click="renaming = true"><span class="sr">Change your name, </span>{{ me.name }}</button>
+      <span v-if="!online" class="off" role="status">Reconnecting</span>
+      <span v-else-if="team" class="score">{{ team.score }} points</span>
+    </header>
+
+    <template v-if="mine && faceoff">
+      <p class="question" aria-live="polite">
+        <template v-if="questionUp">{{ round!.question }}</template>
+        <template v-else-if="early">Too early! That costs you half a second.</template>
+        <template v-else>You're up. Wait for it.</template>
+      </p>
+      <button
+        :class="['buzzer', { open, done: tapped !== null || faceoff.settled, first: place === 0 }]"
+        :aria-disabled="!open"
+        @pointerdown.prevent="tap"
+        @contextmenu.prevent
+      >
+        <span v-if="verdict">{{ verdict }}</span>
+        <span v-else-if="open">Buzz!</span>
+        <span v-else-if="count > 0" class="count">{{ Math.min(3, count) }}</span>
+        <span v-else>Wait</span>
+      </button>
+      <p class="under" role="status">
+        <template v-if="place >= 0">{{ seconds(faceoff.buzzes[place]!.ms) }}. {{ place === 0 ? 'Say your answer!' : '' }}</template>
+        <template v-else-if="tapped !== null">{{ seconds(tapped) }}. Checking who was first.</template>
+      </p>
+    </template>
+
+    <template v-else>
+      <div class="middle">
+        <template v-if="team">
+          <p class="you">{{ won ? 'You won!' : "You're on team" }}</p>
+          <div class="name"><TeamName :name="team.name" :look="team.style" stack /></div>
+          <p v-if="mates.length" class="mates">with {{ mates.map((mate) => mate.name).join(', ') }}</p>
+        </template>
+        <template v-else>
+          <h1>You're in, {{ me.name }}.</h1>
+          <p>The host is picking teams. Your phone will change colour when you have one.</p>
+        </template>
+      </div>
+      <p v-if="questionUp && round" class="question small">{{ round.question }}</p>
+      <p v-else-if="round?.stage === 'ready' && playing" class="question small">Your team is up. Get ready.</p>
+      <p class="hint">
+        {{ team ? 'Keep this page open. It turns into your buzzer when it\'s your turn.' : '' }}
+      </p>
+    </template>
+    <p v-if="error" class="toast" role="alert">{{ error }}</p>
+    <span v-if="team" class="sr">{{ STYLES[team.style].name }} colours</span>
+  </main>
+</template>
+
+<style scoped>
+.plain { max-width: 26rem; margin: 0 auto; padding: 40px 20px; display: grid; gap: 28px; justify-items: start; }
+.plain form { display: grid; gap: 14px; width: 100%; }
+.plain h1 { font-size: 2.2rem; }
+.brand { width: 150px; }
+.big { font-size: 1.5rem; min-height: 60px; }
+.phone {
+  position: relative;
+  isolation: isolate;
+  min-height: 100dvh;
+  padding: max(14px, env(safe-area-inset-top)) 18px max(18px, env(safe-area-inset-bottom));
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--shade);
+}
+.phone > :not(.backdrop, .sr) { position: relative; z-index: 1; }
+.backdrop { z-index: 0; }
+header { display: flex; justify-content: space-between; align-items: center; gap: 10px; font-weight: 700; }
+.me, .score, .off { min-height: 44px; display: inline-flex; align-items: center; padding: 0 14px; border: 0; border-radius: 8px; background: var(--paper); color: var(--ink); }
+.off { background: var(--wrong); color: #fff; }
+.middle { flex: 1; display: grid; align-content: center; justify-items: center; gap: 10px; text-align: center; width: 100%; }
+.middle h1 { font-size: 2.4rem; }
+.lit .middle { color: #fff; text-shadow: 0 1px 10px rgb(0 0 0 / 0.65); }
+.you { font-size: 1.25rem; font-weight: 700; }
+.name { width: 100%; height: min(22dvh, 180px); }
+.mates { font-size: 1.1rem; font-weight: 600; max-width: 22rem; }
+.question { margin-top: 14px; padding: 14px 16px; border-radius: 8px; background: var(--paper); font: 400 1.5rem/1.2 var(--display); text-align: center; min-height: 5.2rem; display: grid; place-content: center; }
+.question.small { font-size: 1.15rem; min-height: 0; }
+.hint { margin-top: 12px; text-align: center; font-size: 0.95rem; font-weight: 600; }
+.lit .hint { color: #fff; text-shadow: 0 1px 8px rgb(0 0 0 / 0.75); }
+.buzzer {
+  flex: none;
+  margin: auto;
+  width: min(82vw, 52dvh);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  border: 12px solid var(--paper);
+  background: #56555c;
+  color: #fff;
+  font: 400 clamp(2.2rem, 13vw, 3.6rem)/1 var(--display);
+  box-shadow: 0 14px 0 rgb(0 0 0 / 0.45);
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.buzzer .count { font-family: var(--body); font-weight: 800; font-size: clamp(6rem, 36vw, 10rem); }
+.buzzer.open { background: var(--wrong); }
+.buzzer.open:active, .buzzer.done { transform: translateY(10px); box-shadow: 0 4px 0 rgb(0 0 0 / 0.45); }
+.buzzer.done { background: #56555c; }
+.buzzer.first { background: var(--paper); color: var(--ink); }
+.under { min-height: 3.2rem; display: grid; place-content: center; text-align: center; font-weight: 750; font-size: 1.15rem; color: #fff; text-shadow: 0 1px 8px rgb(0 0 0 / 0.8); }
+.toast { padding: 10px 14px; border-radius: 8px; background: var(--wrong); color: #fff; font-weight: 650; }
+</style>
