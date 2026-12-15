@@ -7,6 +7,10 @@
   "packageManager": "pnpm@12.6.0",
   "scripts": {
     "dev": "pnpm --filter landing dev",
-    "deploy": "pnpm --filter landing run deploy"
+    "dev:game": "pnpm --filter game dev",
+    "test": "pnpm --filter game test",
+    "build": "pnpm --filter game build",
+    "deploy": "pnpm --filter landing run deploy",
+    "deploy:game": "pnpm --filter game run deploy"
   }
 }

@@ -22,6 +22,10 @@ jobs:
       - uses: build40for40/actions/setup@v1
         id: setup
       - run: pnpm --filter landing exec wrangler deploy --dry-run
+      - run: pnpm --filter game test
+      - run: pnpm --filter game build
+      # No preview for the game: a Worker with a Durable Object doesn't get preview links.
+      - run: pnpm --filter game exec wrangler deploy --dry-run
       - uses: build40for40/actions/preview-worker@v1
         with:
           api-token: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -43,4 +47,10 @@ jobs:
         with:
           api-token: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           working-directory: apps/landing
+          package-manager: ${{ steps.setup.outputs.package-manager }}
+      - run: pnpm --filter game build
+      - uses: build40for40/actions/deploy-worker@v1
+        with:
+          api-token: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          working-directory: apps/game
           package-manager: ${{ steps.setup.outputs.package-manager }}

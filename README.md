@@ -1,18 +1,20 @@
 # Feud
 
-A 40 for 40 app, still TBC. Part of [40 for 40](https://build40for40.com), built live on Twitch from London.
+A Family Feud style quiz for teams on a video call: a shared big screen, a host remote, and a fair buzzer on every phone. Made for The Companion. Part of [40 for 40](https://build40for40.com), built live on Twitch from London.
 
 ## Develop
 
 ```sh
 pnpm install
 pnpm dev        # the landing page, at http://localhost:8787/feud/
+pnpm dev:game   # the game, at http://localhost:5173/feud/play/
+pnpm test       # the rules
 ```
 
 ## Deploy
 
-Live at https://build40for40.com/feud/. Merging to `main` deploys it, and every pull request gets a preview link in a comment.
+Live at https://build40for40.com/feud/, with the game at https://build40for40.com/feud/play/. Merging to `main` deploys it, and every pull request gets a preview link in a comment.
 
 ## Licence
 
-[MIT](LICENSE). Use it, fork it, ship it.
+[MIT](LICENSE). Use it, fork it, ship it. The logos in `branding/` belong to their owners and aren't included.

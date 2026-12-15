@@ -1,0 +1,24 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "feud-game",
+  "account_id": "9b4d3e616e55585a0ae844f424717b43",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-11-04",
+  "assets": {
+    "directory": "./dist",
+    "run_worker_first": ["/feud/play/api/*"]
+  },
+  "durable_objects": {
+    "bindings": [{ "name": "ROOM", "class_name": "Room" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }],
+  // More specific than the landing page's /feud/* routes, so these win.
+  "routes": [
+    { "pattern": "build40for40.com/feud/play", "zone_name": "build40for40.com" },
+    { "pattern": "build40for40.com/feud/play/*", "zone_name": "build40for40.com" }
+  ],
+  // A Worker with a Durable Object gets no preview links.
+  "workers_dev": false,
+  "preview_urls": false,
+  "observability": { "enabled": true }
+}
