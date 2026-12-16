@@ -8,9 +8,10 @@ import { total } from '../game/formats/feud'
 import { showNumber } from '../game/numbers'
 import { parsePaste } from '../game/paste'
 import type { Draft } from '../game/paste'
+import { pictureUrl } from '../room'
 import ItemEditor from './ItemEditor.vue'
 
-const props = defineProps<{ items: Item[]; history: Played[] }>()
+const props = defineProps<{ items: Item[]; history: Played[]; code: string; hostKey: string }>()
 const emit = defineEmits<{ save: [items: Item[]] }>()
 
 const newId = () => crypto.randomUUID().slice(0, 8)
@@ -47,7 +48,7 @@ function clear() {
 </script>
 
 <template>
-  <ItemEditor v-if="editing" :key="editing.id" :item="editing" @save="save" @cancel="editing = null" />
+  <ItemEditor v-if="editing" :key="editing.id" :item="editing" :code="code" :host-key="hostKey" @save="save" @cancel="editing = null" />
 
   <div v-else class="stack">
     <div class="row between"><h1>Running order</h1><button v-if="items.length" class="btn quiet" @click="clear">Clear it</button></div>
@@ -61,7 +62,7 @@ function clear() {
         </div>
         <details>
           <summary>{{ item.format === 'final' || item.format === 'freestyle' ? 'Change' : 'Answers' }}</summary>
-          <ol v-if="'entries' in item" class="entries"><li v-for="(entry, place) in item.entries" :key="place"><span>{{ entry.text }}</span><b>{{ showNumber(entry) }}</b></li></ol>
+          <ol v-if="'entries' in item" class="entries"><li v-for="(entry, place) in item.entries" :key="place"><img v-if="'picture' in entry && entry.picture" class="thumb" :src="pictureUrl(code, entry.picture)" alt="" loading="lazy" /><span>{{ entry.text }}</span><b>{{ showNumber(entry) }}</b></li></ol>
           <p v-if="item.format === 'average'"><b>{{ showNumber(item.answer) }}</b></p>
           <div class="row"><button class="btn quiet" @click="editing = item">Edit</button><button class="btn quiet" @click="remove(item)">Delete</button></div>
         </details>
@@ -103,6 +104,7 @@ textarea { font-size: 0.9rem; }
 .square { min-width: 44px; padding: 6px; }
 summary { min-height: 32px; display: inline-flex; align-items: center; cursor: pointer; color: var(--soft); text-decoration: underline; text-underline-offset: 3px; }
 details .row { margin-top: 8px; }
-.entries li { display: flex; justify-content: space-between; gap: 12px; padding: 3px 0; }
+.entries li { display: flex; align-items: center; gap: 12px; padding: 3px 0; }
+.entries b { margin-left: auto; }
 .preview { padding: 10px 0; border-top: 2px solid var(--shade); }
 </style>

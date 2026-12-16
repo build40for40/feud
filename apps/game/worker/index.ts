@@ -4,6 +4,7 @@ import { RuleError, act, buzz, createGame, guess, join, settle } from '../src/ga
 import type { Effect, Game } from '../src/game/engine'
 import { isRoomCode, roomCode, viewFor } from '../src/game/protocol'
 import type { FromRoom, Role, ToRoom } from '../src/game/protocol'
+import { MAX_PICTURES, MAX_PICTURE_BYTES, isJpeg, isPictureId, newPictureId } from '../src/game/pictures'
 import { upgrade } from '../src/game/upgrade'
 
 interface Env {
@@ -16,6 +17,10 @@ const DAY_MS = 24 * 60 * 60 * 1000
 const KEEP_MS = 365 * DAY_MS
 /** The first version only kept them this long, and its alarms are still set. */
 const OLD_KEEP_MS = 30 * DAY_MS
+/** Where pictures sit in the room's storage, so they go when the room does. */
+const PICTURE = 'picture:'
+/** The ids of every picture, so counting them doesn't mean loading them. */
+const PICTURES = 'pictures'
 const MAX_SOCKETS = 150
 const MAX_MESSAGE = 200_000
 
@@ -23,7 +28,7 @@ export default {
   async fetch(request, env) {
     const { pathname } = new URL(request.url)
     if (!pathname.startsWith(API)) return new Response('Not found', { status: 404 })
-    const code = pathname.slice(API.length).replace(/^\//, '')
+    const [code = '', part, id, ...rest] = pathname.slice(API.length).replace(/^\//, '').split('/')
 
     if (!code) {
       if (request.method !== 'POST') return new Response('Not found', { status: 404 })
@@ -37,10 +42,33 @@ export default {
     }
 
     if (!isRoomCode(code)) return new Response('Not found', { status: 404 })
+    if (part !== undefined) {
+      if (part !== 'pictures' || rest.length) return new Response('Not found', { status: 404 })
+      return pictures(request, env.ROOM.get(env.ROOM.idFromName(code)), id)
+    }
     if (request.headers.get('Upgrade') !== 'websocket') return new Response('Expected a WebSocket', { status: 426 })
     return env.ROOM.get(env.ROOM.idFromName(code)).fetch(request)
   },
 } satisfies ExportedHandler<Env>
+
+/** Anybody who has been sent a picture's id can fetch it. Only the host can add one. */
+async function pictures(request: Request, room: DurableObjectStub<Room>, id?: string): Promise<Response> {
+  if (id !== undefined) {
+    const picture = request.method === 'GET' && isPictureId(id) ? await room.picture(id) : null
+    if (!picture) return new Response('Not found', { status: 404 })
+    return new Response(picture, {
+      headers: { 'content-type': 'image/jpeg', 'x-content-type-options': 'nosniff', 'cache-control': 'private, max-age=31536000, immutable' },
+    })
+  }
+  if (request.method !== 'POST') return new Response('Not found', { status: 404 })
+  const tooBig = () => Response.json({ error: 'That picture is too big.' }, { status: 413 })
+  if (Number(request.headers.get('content-length') ?? Infinity) > MAX_PICTURE_BYTES) return tooBig()
+  const bytes = new Uint8Array(await request.arrayBuffer())
+  if (bytes.length > MAX_PICTURE_BYTES) return tooBig()
+  if (!isJpeg(bytes)) return Response.json({ error: "That isn't a picture." }, { status: 415 })
+  const added = await room.addPicture((request.headers.get('authorization') ?? '').replace(/^Bearer /, ''), bytes)
+  return Response.json(added, { status: 'id' in added ? 200 : 403 })
+}
 
 interface Saved {
   game: Game
@@ -76,6 +104,26 @@ export class Room extends DurableObject<Env> {
     this.saved = { game: createGame(code, newId), hostKey: crypto.randomUUID(), tokens: {} }
     await this.save()
     return this.saved.hostKey
+  }
+
+  async addPicture(key: string, bytes: Uint8Array): Promise<{ id: string } | { error: string }> {
+    if (!this.saved || key !== this.saved.hostKey) return { error: 'Only the host can add pictures.' }
+    let kept = (await this.ctx.storage.get<string[]>(PICTURES)) ?? []
+    if (kept.length >= MAX_PICTURES) {
+      // Pictures that were swapped or cropped again are left behind, so clear those out once it matters.
+      const inUse = JSON.stringify(this.saved.game)
+      const spare = kept.filter((id) => !inUse.includes(id))
+      if (!spare.length) return { error: `${MAX_PICTURES} pictures is the most one game holds.` }
+      kept = kept.filter((id) => !spare.includes(id))
+      for (const id of spare) await this.ctx.storage.delete(PICTURE + id)
+    }
+    const id = newPictureId()
+    await this.ctx.storage.put<string[] | Uint8Array>({ [PICTURE + id]: bytes, [PICTURES]: [...kept, id] })
+    return { id }
+  }
+
+  async picture(id: string): Promise<Uint8Array | null> {
+    return (await this.ctx.storage.get<Uint8Array>(PICTURE + id)) ?? null
   }
 
   async fetch(): Promise<Response> {

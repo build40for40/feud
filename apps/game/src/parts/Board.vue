@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { vFit } from './fit'
+
 /** A grid of up to ten tiles. One with no words yet shows its place number and flips over when it gets them. */
 export interface Cell {
   text: string | null
@@ -17,8 +19,8 @@ defineProps<{ cells: Cell[] }>()
         <div class="face front" :aria-hidden="cell.text !== null"><span>{{ index + 1 }}</span></div>
         <div class="face back">
           <template v-if="cell.text !== null">
-            <span class="words" :style="{ '--long': cell.text.length / (cells.length > 8 ? 15 : cells.length > 4 ? 20 : 34) }">{{ cell.text }}</span>
-            <span :key="cell.number ?? '?'" :class="['number', { hidden: cell.number === null }]" :style="{ '--long': (cell.number ?? '').length / 5 }">{{ cell.number ?? '?' }}</span>
+            <span class="words"><span v-fit>{{ cell.text }}</span></span>
+            <span :key="cell.number ?? '?'" :class="['number', { hidden: cell.number === null }]" :style="{ '--long': (cell.number ?? '').length / 5 }"><span v-fit>{{ cell.number ?? '?' }}</span></span>
           </template>
         </div>
       </div>
@@ -35,8 +37,10 @@ defineProps<{ cells: Cell[] }>()
 .front { justify-content: center; }
 .front span { display: grid; place-items: center; height: 76%; aspect-ratio: 1.7; border-radius: 50%; background: var(--glass); color: #fff; font: 800 min(calc(3.8 * var(--u)), 52cqh) / 1 var(--body); }
 .back { transform: rotateX(180deg); }
-.words { flex: 1; min-width: 0; padding: 0 calc(1.3 * var(--u)); font-weight: 750; font-size: min(calc(3 * var(--u) / clamp(1, var(--long), 2.1)), 38cqh); line-height: 1.05; }
+.words { flex: 1; align-self: stretch; min-width: 0; display: flex; align-items: center; padding: calc(0.5 * var(--u)) calc(1.3 * var(--u)); font-weight: 750; line-height: 1.05; }
+.words span { width: 100%; font-size: calc(var(--fit, 1) * min(calc(3 * var(--u)), 38cqh)); }
 .number { flex: none; align-self: stretch; display: grid; place-items: center; min-width: calc(6.4 * var(--u)); max-width: 52%; padding: 0 calc(1 * var(--u)); background: var(--glass); color: var(--bulb); font: 800 min(calc(3.7 * var(--u) / clamp(1, var(--long), 2.2)), 66cqh) / 1 var(--body); white-space: nowrap; animation: pop 0.4s cubic-bezier(0.2, 1.8, 0.4, 1); }
+.number span { font-size: calc(var(--fit, 1) * 1em); }
 .number.hidden { color: #b9c4ff; animation: none; }
 .bad .back { background: var(--wrong); border-color: #ff9aa5; }
 .bad .number { background: #fff; color: var(--wrong); }
