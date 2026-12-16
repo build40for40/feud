@@ -1,27 +1,29 @@
 <script setup lang="ts">
-import { computed, nextTick, reactive } from 'vue'
+import { computed, nextTick, reactive, ref } from 'vue'
 
 import type { Item } from '../game/engine'
 import { FORMATS } from '../game/formats'
 import { rank, total } from '../game/formats/feud'
 import { MAX_ENTRIES } from '../game/formats/format'
 import { readNumber, showNumber } from '../game/numbers'
+import { pictureUrl } from '../room'
+import PicturePicker from './PicturePicker.vue'
 import { useDrag } from './drag'
 
 /** Types in one round of any format. */
-const props = defineProps<{ item: Item }>()
+const props = defineProps<{ item: Item; code: string; hostKey: string }>()
 const emit = defineEmits<{ save: [item: Item]; cancel: [] }>()
 
 const label = props.item.format === 'final' ? 'The final' : FORMATS[props.item.format].label
 const board = props.item.format === 'feud' || props.item.format === 'danger'
 let lastLine = 0
-const newLine = (text = '', number = '') => ({ id: String(++lastLine), text, number })
+const newLine = (text = '', number = '', picture = '') => ({ id: String(++lastLine), text, number, picture })
 const draft = reactive({
   text: props.item.text,
   trap: props.item.format === 'danger' ? props.item.trap : true,
   shuffle: props.item.format === 'danger' ? props.item.shuffle !== false : true,
   answer: props.item.format === 'average' && props.item.text ? showNumber(props.item.answer) : '',
-  lines: 'entries' in props.item ? props.item.entries.map((entry) => newLine(entry.text, showNumber(entry))) : [],
+  lines: 'entries' in props.item ? props.item.entries.map((entry) => newLine(entry.text, showNumber(entry), 'picture' in entry ? entry.picture : '')) : [],
 })
 while (board && draft.lines.length < 4) draft.lines.push(newLine())
 
@@ -45,11 +47,11 @@ async function nudge(event: KeyboardEvent, index: number, by: -1 | 1) {
   grip.focus()
 }
 
-const filled = computed(() => draft.lines.filter((line) => line.text.trim() || line.number.trim()))
+const filled = computed(() => draft.lines.filter((line) => line.text.trim() || line.number.trim() || line.picture))
 const entries = computed(() =>
   filled.value.flatMap((line) => {
     const amount = readNumber(line.number)
-    return line.text.trim() && amount ? [{ text: line.text.trim(), ...amount }] : []
+    return line.text.trim() && amount ? [{ text: line.text.trim(), ...amount, ...(line.picture && { picture: line.picture }) }] : []
   }),
 )
 const answer = computed(() => readNumber(draft.answer))
@@ -62,6 +64,14 @@ const problem = computed(() => {
   if (props.item.format === 'average' && !answer.value) return 'Type the real answer, as a number.'
   return ''
 })
+/** The line whose picture is being chosen. A feud keeps its answers hidden, so only a danger board has pictures. */
+const picturing = ref<string | null>(null)
+const pictured = computed(() => draft.lines.find((line) => line.id === picturing.value))
+function setPicture(id: string) {
+  if (pictured.value) pictured.value.picture = id
+  picturing.value = null
+}
+
 const sum = computed(() => total(entries.value))
 
 function save() {
@@ -79,10 +89,14 @@ function save() {
     <h1>{{ label }}</h1>
     <label class="stack tight">{{ item.format === 'final' ? 'Title' : item.format === 'freestyle' ? 'What goes on the screen' : 'Question' }}<input v-model="draft.text" class="field" maxlength="200" :placeholder="item.format === 'final' ? 'The final' : ''" /></label>
     <template v-if="board">
-      <p v-if="sortable" class="soft">Drag the dots to change the order.</p>
+      <p v-if="sortable" class="soft">Drag the dots to change the order. Tap a square to add a picture.</p>
       <div class="stack lines" data-list="answer" data-list-id="answers">
         <div v-for="(line, index) in draft.lines" :key="line.id" :data-drag-id="line.id" :class="['row', 'line', { held: held?.id === line.id, above: held && drop?.before === line.id, below: held && drop && !drop.before && index === draft.lines.length - 1 }]">
           <button v-if="sortable" type="button" class="grip" :aria-label="`Move ${line.text || `answer ${index + 1}`}. Drag, or use the up and down arrow keys.`" @pointerdown="grab($event, 'answer', line.id, line.text || `Answer ${index + 1}`)" @keydown.up.prevent="nudge($event, index, -1)" @keydown.down.prevent="nudge($event, index, 1)" />
+          <button v-if="sortable" type="button" class="picture" :aria-label="`${line.picture ? 'Change' : 'Add'} the picture for ${line.text || `answer ${index + 1}`}`" @click="picturing = line.id">
+            <img v-if="line.picture" :src="pictureUrl(code, line.picture)" alt="" />
+            <svg v-else viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2" /><circle cx="9" cy="10" r="1.6" /><path d="m4 18 5.5-5 3.5 3 3-2.5 4.5 4" /></svg>
+          </button>
           <input v-model="line.text" class="field" maxlength="60" :aria-label="`Answer ${index + 1}`" :placeholder="`Answer ${index + 1}`" />
           <input v-model="line.number" class="field number" :aria-label="`${item.format === 'feud' ? 'Points' : 'Number'} for answer ${index + 1}`" :placeholder="item.format === 'feud' ? 'Points' : 'Number'" maxlength="20" />
         </div>
@@ -101,6 +115,7 @@ function save() {
     </div>
     <p v-if="held" class="ghost" aria-hidden="true" :style="{ transform: `translate(${held.x + 14}px, ${held.y - 22}px)` }">{{ held.label }}</p>
   </form>
+  <PicturePicker v-if="pictured" :key="pictured.id" :code="code" :host-key="hostKey" :name="pictured.text || 'this answer'" :current="pictured.picture ? pictureUrl(code, pictured.picture) : null" @picked="setPicture" @remove="setPicture('')" @close="picturing = null" />
 </template>
 
 <style scoped>
@@ -113,6 +128,11 @@ h1 { font-size: 1.7rem; }
 .below::after { bottom: -8px; }
 .tight { gap: 4px; font-weight: 650; }
 .number { width: 112px; flex: none; }
+.picture { flex: none; width: 46px; height: 46px; padding: 0; border: 2px dashed var(--line); border-radius: 8px; background: none; overflow: hidden; cursor: pointer; }
+.picture:has(img) { border-style: solid; }
+.picture img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.picture svg { display: block; width: 24px; margin: auto; fill: none; stroke: var(--soft); stroke-width: 1.8; stroke-linejoin: round; }
+@media (max-width: 480px) { .picture ~ .number { width: 96px; padding-inline: 8px; } }
 .check { display: flex; gap: 12px; align-items: center; min-height: 44px; }
 .check input { width: 22px; height: 22px; accent-color: var(--ink); flex: none; }
 </style>

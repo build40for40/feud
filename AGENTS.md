@@ -19,7 +19,7 @@ A pnpm workspace, so the day can add artifacts without restructuring.
 - `apps/game`: the game, a Vue app plus a Worker named `feud-game` with one Durable Object per room.
   - `src/game/`: the rules as pure functions with tests. `engine.ts` has everything that isn't about one format: teams, points, the running order, the buzzer and undo. `formats/` has one file per format. `paste.ts` reads the sheet, `protocol.ts` decides what each page may see, `upgrade.ts` opens games saved by older versions and `styles.ts` has the team looks.
   - `src/formats/`: the big screen and host remote halves of each format. `cue.ts` works out the host's next step.
-  - `worker/index.ts`: rooms over WebSockets. A room deletes itself a year after its last use.
+  - `worker/index.ts`: rooms over WebSockets. A room deletes itself a year after its last use. It keeps its own pictures too, at `/api/rooms/CODE/pictures`: the host key adds one, and its long random id fetches it. The id stays off other pages until the round is shown.
   - `src/`: one page per role, picked by the query string: `?screen=CODE`, `?host=CODE#KEY`, `?room=CODE` for players and `?backgrounds=CODE`.
 - `branding/`: logos, one folder per brand. SVGs only: design masters stay out of this public repo.
 - `apps/`, `workers/` and `packages/`: where the day's other apps, Workers and shared code go.
@@ -47,11 +47,11 @@ The host surveys about 30 fans, then runs the quiz on Google Meet. With everyone
 - **Fair buzzer:** each phone matches its clock to the room's, opens at the same instant and times its own tap, so a slow connection doesn't lose a face-off. The room waits 0.7 seconds after the first buzz for a faster one still on its way. Tapping early costs half a second.
 - **The host is the referee:** the app is the host's props, so it never enforces turns, penalties or who wins. Points, the buzzer, the bell and the big X work at any moment, any round can be left at any point, and undo goes back 25 steps.
 - **One next step:** the bar at the bottom of the host remote says what's happening and offers the obvious next button, so the host never has to remember the rules. It only suggests. Everything else stays reachable, folded away above it.
-- **One set:** every round plays on the same stage, a framed board with the round's points over it and a podium per team. Only the board changes. It should feel like a TV game show on a spaceship without copying any real show's logo or look.
+- **One set:** every round plays on the same stage, a framed board with the round's points over it and a podium per team. Only the board changes. Words on a board shrink until they fit their box (`src/parts/fit.ts`). It should feel like a TV game show on a spaceship without copying any real show's logo or look.
 - **Players' pages match:** the join page, the phones and the backgrounds page wear the set too, through the `show` class in `src/styles/base.css`. A phone changes to its team's backdrop once it has a team. The host remote stays plain so it's quick to read.
 - **Running order:** any number of rounds in any order, plus a "final starts here" marker that shows a title and the scores. The host can jump, skip, reorder and replay.
 - **Feud:** 1 to 10 answers with whatever points the host wrote, three strikes, then a steal. Points are never scaled. The app suggests the next strike, but the host can pick any of X, XX and XXX. The host decides what counts and who gets the points.
-- **Danger board:** up to 10 names with hidden numbers. The lowest is the trap. With the trap off it's the climb. The names are mixed up when the round starts, unless the host drags them into their own order.
+- **Danger board:** up to 10 names with hidden numbers. The lowest is the trap. With the trap off it's the climb. The names are mixed up when the round starts, unless the host drags them into their own order. Each name can have a square picture, cropped in the host remote (`src/parts/PicturePicker.vue`). One picture switches the big screen to a grid of them. Feud has none, because a picture would give a hidden answer away.
 - **Team average:** everyone guesses a number on their phone and the closest team average is lit up. The host gives the points.
 - **Freestyle:** puts any words on the screen.
 - **Secrets:** unrevealed answers, numbers and guesses only go to pages with the host key. The key sits after the `#` in the host link, so it never reaches a server log.

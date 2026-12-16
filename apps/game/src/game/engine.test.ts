@@ -4,6 +4,7 @@ import { COUNTDOWN_MS, MAX_LAG_MS, RuleError, SETTLE_MS, act, buzz, createGame, 
 import type { Action, Game, Item, Played } from './engine'
 import type { FormatMove } from './formats'
 import { danger } from './formats/danger'
+import type { DangerItem } from './formats/danger'
 import { viewFor } from './protocol'
 
 let count = 0
@@ -202,6 +203,17 @@ describe('danger board', () => {
     start('climb')
     expect(move({ kind: 'reveal', index: 1 })).toEqual([{ kind: 'reveal' }])
     expect(move({ kind: 'reveal', index: 0 })).toEqual([{ kind: 'reveal' }])
+  })
+
+  it('keeps pictures, throws away anything that only looks like one, and waits for the board', () => {
+    const picture = 'a'.repeat(32)
+    const { game, go, start } = setUp()
+    go({ do: 'items', items: [{ id: 'p', format: 'danger', text: 'Lightest?', trap: true, entries: [{ text: 'A', value: 2, picture }, { text: 'B', value: 1, picture: '../secret' }, { text: 'C', value: 3 }] }] })
+    expect((game.items[0] as DangerItem).entries.map((entry) => entry.picture)).toEqual([picture, undefined, undefined])
+    start('p')
+    expect(everyoneSees(game)).not.toContain(picture)
+    go({ do: 'show' })
+    expect(everyoneSees(game)).toContain(picture)
   })
 
   it('mixes the names up, unless the host chose the order', () => {

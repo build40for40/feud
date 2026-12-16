@@ -193,7 +193,7 @@ function newNight() {
     <TeamsPanel v-else-if="tab === 'teams'" class="part" :view="view" :act="act" :code="code" :host-key="hostKey" />
 
     <!-- Rounds -->
-    <section v-else class="part"><RunningOrder :items="host.items" :history="host.history" @save="act({ do: 'items', items: $event })" /></section>
+    <section v-else class="part"><RunningOrder :items="host.items" :code="code" :host-key="hostKey" :history="host.history" @save="act({ do: 'items', items: $event })" /></section>
 
     <!-- Always there, whatever else is happening. -->
     <aside class="dock" aria-label="Controls">

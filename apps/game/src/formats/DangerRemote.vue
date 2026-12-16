@@ -3,6 +3,7 @@ import { computed } from 'vue'
 
 import type { DangerItem, DangerState } from '../game/formats/danger'
 import { showNumber } from '../game/numbers'
+import { pictureUrl } from '../room'
 import TurnPicker from './TurnPicker.vue'
 import { mover } from './remote'
 import type { RemoteProps } from './remote'
@@ -19,7 +20,7 @@ const lowest = computed(() => Math.min(...item.value.entries.map((entry) => entr
     <!-- In the same order as the big screen. -->
     <div class="answers">
       <button v-for="(index, place) in state.order" :key="index" :class="['answer', { up: state.revealed.includes(index), trap: state.trap && item.entries[index]!.value === lowest }]" :disabled="state.revealed.includes(index)" @click="move({ kind: 'reveal', index })">
-        <span class="place">{{ place + 1 }}</span><span class="text">{{ item.entries[index]!.text }}</span><b>{{ showNumber(item.entries[index]!) }}</b>
+        <span class="place">{{ place + 1 }}</span><img v-if="item.entries[index]!.picture" class="thumb" :src="pictureUrl(view.code, item.entries[index]!.picture!)" alt="" /><span class="text">{{ item.entries[index]!.text }}</span><b>{{ showNumber(item.entries[index]!) }}</b>
       </button>
     </div>
     <details class="more">

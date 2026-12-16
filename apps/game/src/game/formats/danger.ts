@@ -2,10 +2,16 @@
 
 import { RuleError, cleanEntries, needText } from './format'
 import type { BaseItem, Entry, Format } from './format'
+import { isPictureId } from '../pictures'
+
+export interface DangerEntry extends Entry {
+  /** The id of a picture the room is keeping. */
+  picture?: string
+}
 
 export interface DangerItem extends BaseItem {
   format: 'danger'
-  entries: Entry[]
+  entries: DangerEntry[]
   /** False for the climb, where the lowest is a good first pick and shouldn't get an X. */
   trap: boolean
   /** False once the host has put the names in their own order. Missing means mix them up. */
@@ -24,9 +30,15 @@ export interface DangerState {
 export type DangerMove = { kind: 'reveal'; index: number } | { kind: 'rest' } | { kind: 'trap'; on: boolean }
 
 export interface DangerView {
-  board: { text: string; number: Entry | null; trap: boolean }[]
+  board: { text: string; picture: string | null; number: Entry | null; trap: boolean }[]
   sprung: boolean
 }
+
+const withPictures = (entries: Entry[], raw: unknown): DangerEntry[] =>
+  entries.map((entry, index) => {
+    const { picture } = (raw as DangerEntry[])[index]!
+    return isPictureId(picture) ? { ...entry, picture } : entry
+  })
 
 const lowest = (entries: Entry[]) => Math.min(...entries.map((entry) => entry.value))
 
@@ -39,7 +51,7 @@ export const danger: Format<DangerItem, DangerState, DangerMove, DangerView> = {
 
   clean(raw, base) {
     needText(base)
-    return { ...base, format: 'danger', entries: cleanEntries(raw.entries, base.text), trap: raw.trap !== false, shuffle: raw.shuffle !== false }
+    return { ...base, format: 'danger', entries: withPictures(cleanEntries(raw.entries, base.text), raw.entries), trap: raw.trap !== false, shuffle: raw.shuffle !== false }
   },
 
   start(item, random) {
@@ -83,7 +95,7 @@ export const danger: Format<DangerItem, DangerState, DangerMove, DangerView> = {
       board: state.order.map((index) => {
         const entry = item.entries[index]!
         const up = state.revealed.includes(index)
-        return { text: entry.text, number: up ? entry : null, trap: up && state.trap && entry.value === lowest(item.entries) }
+        return { text: entry.text, picture: entry.picture ?? null, number: up ? entry : null, trap: up && state.trap && entry.value === lowest(item.entries) }
       }),
     }
   },

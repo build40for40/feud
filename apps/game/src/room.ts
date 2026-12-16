@@ -13,6 +13,16 @@ export async function createRoom() {
   return data
 }
 
+/** Keeps a picture with the room, and gives back the id to put on an answer. */
+export async function addPicture(code: string, hostKey: string, picture: Blob) {
+  const response = await fetch(`${API}/${code}/pictures`, { method: 'POST', headers: { authorization: `Bearer ${hostKey}`, 'content-type': 'image/jpeg' }, body: picture }).catch(() => null)
+  const data = (await response?.json().catch(() => null)) as { id?: string; error?: string } | null | undefined
+  if (!data?.id) throw new Error(data?.error ?? "The picture didn't upload. Check your connection and try again.")
+  return data.id
+}
+
+export const pictureUrl = (code: string, id: string) => `${API}/${code}/pictures/${id}`
+
 /** Stays connected to one room, and knows what time the room thinks it is. */
 export function useRoom(code: string, role: Role, key?: string, onEffects?: (effects: Effect[]) => void) {
   const view = shallowRef<View | null>(null)
