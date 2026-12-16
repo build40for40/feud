@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<!-- The picture people see when they share the link. Open at 1200 x 630 and save it as public/feud/preview.png. -->
+<html lang="en-GB">
+  <meta charset="UTF-8">
+  <title>Link preview</title>
+  <style>
+    @font-face { font-family: 'Bricolage Grotesque'; src: url('public/feud/bricolage-grotesque.woff2') format('woff2'); font-weight: 200 800; }
+    * { box-sizing: border-box; margin: 0; }
+    body {
+      width: 1200px; height: 630px; overflow: hidden; display: flex; flex-direction: column; align-items: center; padding: 26px 60px 0;
+      background: conic-gradient(from 142deg at 18% -12%, transparent, #0f62a8 14deg, transparent 34deg), conic-gradient(from 184deg at 82% -12%, transparent, #7a3fd0 20deg, transparent 34deg), radial-gradient(60% 50% at 50% 100%, #4a3fd0, transparent), #0c0a2c;
+      color: #fff; font-family: 'Bricolage Grotesque'; font-weight: 800; text-align: center;
+    }
+    .ring { position: relative; background: #2a2478; box-shadow: 0 12px 48px rgb(0 0 0 / 0.5); }
+    .ring::before { content: ''; position: absolute; inset: 8px; border: 9px dotted #ffd05c; border-radius: 30px; }
+    h1 { z-index: 1; padding: 24px 62px 30px; border-radius: 38px; font-size: 84px; line-height: 1; }
+    .set { width: 1080px; margin-top: -18px; padding: 26px; border-radius: 38px; }
+    .glass { padding: 34px 26px 26px; border-radius: 18px; background: #07061c; }
+    h2 { margin-bottom: 24px; font-size: 55px; line-height: 1.06; letter-spacing: -0.01em; }
+    ol { display: grid; grid-template: repeat(2, 98px) / 1fr 1fr; grid-auto-flow: column; gap: 14px; padding: 0; list-style: none; }
+    li { display: grid; place-items: center; border: 3px solid #8fa6ff; border-radius: 14px; background: linear-gradient(#2a50ea, #1730a8); font-size: 46px; }
+    li span { display: grid; place-items: center; width: 122px; height: 74px; border-radius: 50%; background: #07061c; }
+    .top { border-color: #fff; box-shadow: 0 0 38px #ffd05c; }
+    .top span { color: #ffd05c; }
+  </style>
+  <h1 class="ring">Fan Feud</h1>
+  <div class="ring set">
+    <div class="glass">
+      <h2>Your spaceship is about to explode.<br>What do you grab first?</h2>
+      <ol><li class="top"><span>1</span></li><li>The cat</li><li><span>3</span></li><li><span>4</span></li></ol>
+    </div>
+  </div>
+</html>

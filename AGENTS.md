@@ -12,7 +12,7 @@ Shared 40 for 40 context, services and rules live in `../AGENTS.md`.
 
 A pnpm workspace, so the day can add artifacts without restructuring.
 
-- `apps/landing`: the landing page. Plain HTML in `public/feud/`, served as static assets by a Cloudflare Worker named `feud`. The folder is named after the URL path so the files match it. It wears the same set as the big screen, so change its colours when `Screen.vue`'s change.
+- `apps/landing`: the landing page. Plain HTML in `public/feud/`, served as static assets by a Cloudflare Worker named `feud`. The folder is named after the URL path so the files match it. It wears the same set as the big screen, so change its colours when `Screen.vue`'s change. `preview.html` is the source of the link preview image, `public/feud/preview.png`, which the game's links use too.
 - `apps/game`: the game, a Vue app plus a Worker named `feud-game` with one Durable Object per room.
   - `src/game/`: the rules as pure functions with tests. `engine.ts` has everything that isn't about one format: teams, points, the running order, the buzzer and undo. `formats/` has one file per format. `paste.ts` reads the sheet, `protocol.ts` decides what each page may see, `upgrade.ts` opens games saved by older versions and `styles.ts` has the team looks.
   - `src/formats/`: the big screen and host remote halves of each format. `cue.ts` works out the host's next step.
