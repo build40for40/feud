@@ -7,6 +7,7 @@ import { readNumber } from './game/numbers'
 import { STYLES } from './game/styles'
 import Backdrop from './parts/Backdrop.vue'
 import Logo from './parts/Logo.vue'
+import Marquee from './parts/Marquee.vue'
 import TeamName from './parts/TeamName.vue'
 import { storage, useRoom } from './room'
 
@@ -137,26 +138,28 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <main v-if="gone" class="plain">
-    <Logo class="brand" />
+  <main v-if="gone" class="show plain">
+    <Marquee text="Fan Feud" big />
     <h1>{{ gone }}</h1>
-    <a class="btn main" href="?">Try another code</a>
+    <a class="btn main wide" href="?">Try another code</a>
+    <Logo class="brand" />
   </main>
 
-  <main v-else-if="!view" class="plain"><p>Connecting to {{ code }}.</p></main>
+  <main v-else-if="!view" class="show plain"><p>Connecting to {{ code }}.</p></main>
 
-  <main v-else-if="!me || renaming" class="plain">
-    <Logo class="brand" />
+  <main v-else-if="!me || renaming" class="show plain">
+    <Marquee text="Fan Feud" big />
     <form @submit.prevent="join">
-      <h1>{{ me ? 'Change your name' : "What's your name?" }}</h1>
+      <h2>{{ me ? 'Change your name' : "What's your name?" }}</h2>
       <label class="sr" for="name">Your name</label>
       <input id="name" v-model="typed" class="field big" maxlength="20" autocomplete="given-name" />
       <button class="btn main wide" type="submit" :disabled="!typed.trim()">{{ me ? 'Save name' : 'Join the game' }}</button>
       <p v-if="error" class="error" role="alert">{{ error }}</p>
     </form>
+    <Logo class="brand" />
   </main>
 
-  <main v-else :class="['phone', { lit: team }]">
+  <main v-else :class="['show', 'phone', { lit: team }]">
     <Backdrop v-if="team" :look="team.style" />
 
     <header>
@@ -211,8 +214,8 @@ onUnmounted(() => {
           <p v-if="mates.length" class="mates">with {{ mates.map((mate) => mate.name).join(', ') }}</p>
         </template>
         <template v-else>
-          <h1>You're in, {{ me.name }}.</h1>
-          <p>The host is picking teams. Your phone will change colour when you have one.</p>
+          <Marquee :text="`You're in, ${me.name}!`" />
+          <p class="wait">The host is picking teams. Your phone will change colour when you have one.</p>
         </template>
       </div>
       <p v-if="questionUp && round" class="question small">{{ round.question }}</p>
@@ -227,63 +230,65 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
-.plain { max-width: 26rem; margin: 0 auto; padding: 40px 20px; display: grid; gap: 28px; justify-items: start; }
-.plain form { display: grid; gap: 14px; width: 100%; }
-.plain h1 { font-size: 2.2rem; }
-.brand { width: 150px; }
-.big { font-size: 1.5rem; min-height: 60px; }
+.plain { display: flex; flex-direction: column; gap: 32px; padding: 44px max(20px, calc(50% - 12rem)) 32px; text-align: center; }
+.plain form { display: grid; gap: 14px; }
+.plain > h1:not(.marquee), .plain h2 { font-size: 1.8rem; }
+.brand { width: 150px; margin: auto auto 0; }
+.big.field { min-height: 68px; font-size: 1.7rem; font-weight: 750; text-align: center; }
 .phone {
-  position: relative;
-  isolation: isolate;
-  min-height: 100dvh;
   padding: max(14px, env(safe-area-inset-top)) 18px max(18px, env(safe-area-inset-bottom));
   display: flex;
   flex-direction: column;
-  overflow: hidden;
-  background: var(--shade);
 }
 .phone > :not(.backdrop, .sr) { position: relative; z-index: 1; }
 .backdrop { z-index: 0; }
 header { display: flex; justify-content: space-between; align-items: center; gap: 10px; font-weight: 700; }
-.me, .score, .off { min-height: 44px; display: inline-flex; align-items: center; padding: 0 14px; border: 0; border-radius: 8px; background: var(--paper); color: var(--ink); }
+.me, .score, .off { min-height: 44px; display: inline-flex; align-items: center; padding: 0 14px; border: 0; border-radius: 10px; background: var(--glass); color: #fff; }
+.score { color: var(--bulb); font-weight: 800; }
 .off { background: var(--wrong); color: #fff; }
 .middle { flex: 1; display: grid; align-content: center; justify-items: center; gap: 10px; text-align: center; width: 100%; }
-.middle h1 { font-size: 2.4rem; }
-.lit .middle { color: #fff; text-shadow: 0 1px 10px rgb(0 0 0 / 0.65); }
+.wait { max-width: 20rem; margin-top: 14px; font-size: 1.15rem; font-weight: 600; text-wrap: balance; }
+.lit .middle { text-shadow: 0 1px 10px rgb(0 0 0 / 0.65); }
 .you { font-size: 1.25rem; font-weight: 700; }
 .name { width: 100%; height: min(22dvh, 180px); }
 .mates { font-size: 1.1rem; font-weight: 600; max-width: 22rem; }
-.question { margin-top: 14px; padding: 14px 16px; border-radius: 8px; background: var(--paper); font: 750 1.4rem/1.2 var(--body); text-align: center; min-height: 5.2rem; display: grid; place-content: center; }
+.question { margin-top: 14px; padding: 14px 16px; border-radius: 12px; background: var(--glass); font: 750 1.4rem/1.2 var(--body); text-align: center; min-height: 5.2rem; display: grid; place-content: center; }
 .question.small { font-size: 1.15rem; min-height: 0; }
 .hint { margin-top: 12px; text-align: center; font-size: 0.95rem; font-weight: 600; }
-.lit .hint { color: #fff; text-shadow: 0 1px 8px rgb(0 0 0 / 0.75); }
+.lit .hint { text-shadow: 0 1px 8px rgb(0 0 0 / 0.75); }
+/* A dome in a ring of bulbs, like the sign. The bulbs go out when it's too late to tap. */
 .buzzer {
+  position: relative;
   flex: none;
   margin: auto;
-  width: min(82vw, 52dvh);
+  width: min(86vw, 52dvh);
   aspect-ratio: 1;
+  padding: 0;
+  border: 0;
   border-radius: 50%;
-  border: 12px solid var(--paper);
-  background: #56555c;
+  background: var(--hull);
   color: #fff;
   font: 800 clamp(2.2rem, 13vw, 3.6rem)/1 var(--body);
-  box-shadow: 0 14px 0 rgb(0 0 0 / 0.45);
+  box-shadow: 0 12px 40px rgb(0 0 0 / 0.6);
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;
 }
-.buzzer .count { font-family: var(--body); font-weight: 800; font-size: clamp(6rem, 36vw, 10rem); }
-.buzzer.open { background: var(--wrong); }
-.buzzer.open:active, .buzzer.done { transform: translateY(10px); box-shadow: 0 4px 0 rgb(0 0 0 / 0.45); }
-.buzzer.done { background: #56555c; }
-.buzzer.first { background: var(--paper); color: var(--ink); }
-.under { min-height: 3.2rem; display: grid; place-content: center; text-align: center; font-weight: 750; font-size: 1.15rem; color: #fff; text-shadow: 0 1px 8px rgb(0 0 0 / 0.8); }
-.guess { flex: 1; display: grid; align-content: center; justify-items: center; gap: 14px; color: #fff; text-align: center; text-shadow: 0 1px 8px rgb(0 0 0 / 0.75); }
-.guess .question { width: 100%; text-shadow: none; color: var(--ink); }
+.buzzer::before { content: ''; position: absolute; inset: 7px; border: 8px dotted var(--bulb); border-radius: 50%; }
+.buzzer > span { position: absolute; inset: 24px 24px 34px; display: grid; place-items: center; border-radius: 50%; background: #56557c; box-shadow: 0 10px 0 var(--glass); }
+.buzzer .count { font-size: clamp(6rem, 36vw, 10rem); }
+.buzzer.open > span { background: var(--wrong); }
+.buzzer.open:active > span, .buzzer.done > span { transform: translateY(8px); box-shadow: 0 2px 0 var(--glass); }
+.buzzer.done > span { background: #56557c; }
+.buzzer.done:not(.first)::before { opacity: 0.35; }
+.buzzer.first > span { background: var(--bulb); color: var(--glass); }
+.under { min-height: 3.2rem; display: grid; place-content: center; text-align: center; font-weight: 750; font-size: 1.15rem; text-shadow: 0 1px 8px rgb(0 0 0 / 0.8); }
+.guess { flex: 1; display: grid; align-content: center; justify-items: center; gap: 14px; text-align: center; text-shadow: 0 1px 8px rgb(0 0 0 / 0.75); }
+.guess .question { width: 100%; text-shadow: none; }
 .guess label { font-weight: 700; font-size: 1.15rem; }
 .guess .btn { text-shadow: none; }
-.number { min-height: 84px; font-size: 2.6rem; font-weight: 800; text-align: center; text-shadow: none; }
+.number.field { color: var(--bulb); min-height: 84px; font-size: 2.6rem; font-weight: 800; text-align: center; text-shadow: none; }
 .sent { font-size: 4rem; line-height: 1; font-weight: 800; overflow-wrap: anywhere; }
 .tip { font-weight: 700; }
 .toast { padding: 10px 14px; border-radius: 8px; background: var(--wrong); color: #fff; font-weight: 650; }

@@ -3,6 +3,7 @@ import { ref } from 'vue'
 
 import { isRoomCode } from './game/protocol'
 import Logo from './parts/Logo.vue'
+import Marquee from './parts/Marquee.vue'
 import { createRoom, links, storage } from './room'
 
 const typed = ref('')
@@ -39,9 +40,8 @@ async function host() {
 </script>
 
 <template>
-  <main class="home">
-    <Logo class="brand" />
-    <h1>Fan Feud</h1>
+  <main class="show home">
+    <Marquee text="Fan Feud" big />
     <p class="lead">We asked the fans. Now guess what they said.</p>
 
     <form class="join" @submit.prevent="join">
@@ -52,21 +52,21 @@ async function host() {
     </form>
 
     <div class="host">
-      <p class="soft">Running the show?</p>
+      <p>Running the show?</p>
       <a v-if="last" class="btn" :href="links.host(last.code, last.key)">Go back to game {{ last.code }}</a>
       <button class="btn" :disabled="busy" @click="host">Host a new game</button>
     </div>
+    <Logo class="brand" />
   </main>
 </template>
 
 <style scoped>
-.home { max-width: 26rem; margin: 0 auto; padding: 40px 20px 56px; }
-.brand { width: 168px; }
-h1 { margin-top: 44px; font-size: clamp(3.4rem, 18vw, 5rem); letter-spacing: -0.02em; line-height: 0.95; }
-.lead { margin-top: 14px; font-size: 1.2rem; }
-.join { margin-top: 36px; display: grid; gap: 10px; }
-label { font-weight: 650; }
-.code { font-size: 2.4rem; font-weight: 800; letter-spacing: 0.28em; text-indent: 0.28em; text-align: center; text-transform: uppercase; }
-.host { margin-top: 44px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
-.host p { width: 100%; }
+.home { display: flex; flex-direction: column; padding: 44px max(20px, calc(50% - 12rem)) 32px; text-align: center; }
+.lead { margin-top: 22px; font-size: 1.3rem; font-weight: 600; line-height: 1.3; text-wrap: balance; }
+.join { margin-top: 32px; display: grid; gap: 12px; }
+label { font-size: 1.15rem; font-weight: 700; }
+.code.field { min-height: 92px; color: var(--bulb); font-size: 3.4rem; line-height: 1; font-weight: 800; letter-spacing: 0.16em; text-indent: 0.16em; text-align: center; text-transform: uppercase; }
+.host { margin: 40px 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
+.host p { width: 100%; font-weight: 600; }
+.brand { width: 150px; margin: auto auto 0; }
 </style>
