@@ -36,7 +36,7 @@ const fileName = (name: string) => `team-${name.toLowerCase().replace(/[^a-z0-9]
 </script>
 
 <template>
-  <main class="page">
+  <main class="show page">
     <Logo class="brand" />
     <h1>{{ gone || 'Your team background' }}</h1>
     <ol v-if="!gone" class="steps">
@@ -54,10 +54,10 @@ const fileName = (name: string) => `team-${name.toLowerCase().replace(/[^a-z0-9]
 </template>
 
 <style scoped>
-.page { max-width: 46rem; margin: 0 auto; padding: 32px 18px 60px; display: grid; gap: 20px; }
+.page { padding: 32px max(18px, calc(50% - 22rem)) 60px; display: grid; align-content: start; gap: 20px; }
 .brand { width: 150px; }
 h1 { font-size: clamp(2rem, 8vw, 3rem); }
 .steps { list-style: decimal; padding-left: 1.3em; display: grid; gap: 4px; }
 .one { display: grid; gap: 12px; justify-items: start; margin-top: 12px; }
-img, .blank { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; background: var(--shade); }
+img, .blank { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; border-radius: 10px; background: var(--glass); }
 </style>

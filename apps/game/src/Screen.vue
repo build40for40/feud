@@ -163,13 +163,6 @@ const standing = computed(() => (view.value?.scene === 'lobby' ? teams.value : v
 /* One unit that follows whichever side of the window is tighter, so the stage fits any shared tab. */
 .stage {
   --u: min(1vw, 1.7778vh);
-  --night: #0c0a2c;
-  --hull: #2a2478;
-  --glass: #07061c;
-  --panel: #2a50ea;
-  --panel-low: #1730a8;
-  --edge: #8fa6ff;
-  --bulb: #ffd05c;
   position: relative;
   isolation: isolate;
   height: 100dvh;

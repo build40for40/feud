@@ -1,6 +1,6 @@
-# Feud
+# Feud, Day 33
 
-A Family Feud style quiz for teams on a video call: a shared big screen, a host remote, and a fair buzzer on every phone. Made for The Companion. Part of [40 for 40](https://build40for40.com), built live on Twitch from London.
+A Family Feud style quiz for teams on a video call: a shared big screen, a host remote, and a fair buzzer on every phone. Made for The Companion. Day 33 of [40 for 40](https://build40for40.com), 40 apps in 40 days from London.
 
 ## Develop
 
