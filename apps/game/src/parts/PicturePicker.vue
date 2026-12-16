@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef } from 'vue'
 
-import { PICTURE_SIZE } from '../game/pictures'
+import { MAX_PICTURE_BYTES, PICTURE_SIZE, ROUND_PICTURE_SIZE } from '../game/pictures'
 import { addPicture } from '../room'
 
-/** Chooses a picture for one answer and crops it square. */
-const props = defineProps<{ code: string; hostKey: string; name: string; current: string | null }>()
+/** Chooses a picture and crops it: square for an answer, or in its own shape for a whole round. */
+const props = defineProps<{ code: string; hostKey: string; name: string; current: string | null; square?: boolean }>()
 const emit = defineEmits<{ picked: [id: string]; remove: []; close: [] }>()
 
 const dialog = ref<HTMLDialogElement>()
@@ -17,9 +17,12 @@ const busy = ref(false)
 /** Where the middle of the frame sits on the picture, from 0 to 1 each way, and how far in it is. */
 const crop = reactive({ x: 0.5, y: 0.5, zoom: 1 })
 
-/** The picture's size in frames, at zoom 1, when its short side just fills the frame. */
+/** How wide the frame is for its height. */
+const ratio = computed(() => (props.square || !image.value ? 1 : image.value.naturalWidth / image.value.naturalHeight))
+/** The picture's size in frames, at zoom 1, when it just fills the frame. */
 const shape = computed(() => {
   const { naturalWidth: width = 1, naturalHeight: height = 1 } = image.value ?? {}
+  if (!props.square) return { width: 1, height: 1 }
   const short = Math.min(width, height)
   return { width: width / short, height: height / short }
 })
@@ -101,9 +104,9 @@ function move(event: PointerEvent) {
   const before = gap()
   fingers.set(event.pointerId, { x: event.clientX, y: event.clientY })
   if (before) crop.zoom *= gap() / before
-  const across = frame.value!.clientWidth * fingers.size
-  crop.x -= (event.clientX - last.x) / across / size.value.width
-  crop.y -= (event.clientY - last.y) / across / size.value.height
+  const { clientWidth, clientHeight } = frame.value!
+  crop.x -= (event.clientX - last.x) / clientWidth / fingers.size / size.value.width
+  crop.y -= (event.clientY - last.y) / clientHeight / fingers.size / size.value.height
   settle()
 }
 const up = (event: PointerEvent) => fingers.delete(event.pointerId)
@@ -122,13 +125,18 @@ async function use() {
   error.value = ''
   try {
     const canvas = document.createElement('canvas')
-    canvas.width = canvas.height = PICTURE_SIZE
+    const longest = props.square ? PICTURE_SIZE : ROUND_PICTURE_SIZE
+    const width = (canvas.width = Math.max(1, Math.round(longest * Math.min(1, ratio.value))))
+    const height = (canvas.height = Math.max(1, Math.round(longest / Math.max(1, ratio.value))))
     const pen = canvas.getContext('2d')!
     pen.fillStyle = '#fff'
-    pen.fillRect(0, 0, PICTURE_SIZE, PICTURE_SIZE)
+    pen.fillRect(0, 0, width, height)
     pen.imageSmoothingQuality = 'high'
-    pen.drawImage(image.value, corner.value.x * PICTURE_SIZE, corner.value.y * PICTURE_SIZE, size.value.width * PICTURE_SIZE, size.value.height * PICTURE_SIZE)
-    const blob = await new Promise<Blob | null>((done) => canvas.toBlob(done, 'image/jpeg', 0.86))
+    pen.drawImage(image.value, corner.value.x * width, corner.value.y * height, size.value.width * width, size.value.height * height)
+    const squash = (quality: number) => new Promise<Blob | null>((done) => canvas.toBlob(done, 'image/jpeg', quality))
+    let blob = await squash(0.86)
+    // A busy photo can come out too big for the room to take.
+    for (const quality of [0.7, 0.5, 0.3]) if (blob && blob.size > MAX_PICTURE_BYTES) blob = await squash(quality)
     if (!blob) throw new Error("That picture didn't work. Try another one.")
     emit('picked', await addPicture(props.code, props.hostKey, blob))
   } catch (problem) {
@@ -155,6 +163,7 @@ onBeforeUnmount(() => {
       <div
         ref="frame"
         :class="['frame', { ready: image }]"
+        :style="{ '--ratio': ratio }"
         :tabindex="image ? 0 : undefined"
         :role="image ? 'group' : undefined"
         :aria-label="image ? 'Crop. Drag, or use the arrow keys, to move the picture.' : undefined"
@@ -171,7 +180,7 @@ onBeforeUnmount(() => {
       </div>
       <template v-if="image">
         <label class="zoom">Zoom<input type="range" :min="Math.log(furthest)" :max="Math.log(5)" step="0.01" :value="Math.log(crop.zoom)" @input="zoomTo(Math.exp(Number(($event.target as HTMLInputElement).value)))" /></label>
-        <p class="soft">Drag the picture to center it.</p>
+        <p class="soft">{{ square ? 'Drag the picture to center it.' : 'Zoom in to crop it, then drag to choose the part you want.' }}</p>
       </template>
       <p v-else-if="current" class="soft">To change it, choose another or paste one.</p>
       <p v-if="error" class="error" role="alert">{{ error }}</p>
@@ -190,12 +199,12 @@ onBeforeUnmount(() => {
 .picker { width: min(26rem, calc(100vw - 24px)); max-height: calc(100dvh - 24px); margin: auto; padding: 18px; border: 0; border-radius: 12px; background: var(--paper); color: var(--ink); }
 .picker::backdrop { background: rgb(0 0 0 / 0.55); }
 h2 { font-size: 1.3rem; overflow-wrap: anywhere; }
-.frame { position: relative; width: min(100%, 55dvh); margin: 0 auto; aspect-ratio: 1; display: grid; place-items: center; overflow: hidden; border: 2px dashed var(--line); border-radius: 8px; padding: 0; text-align: center; }
+.frame { position: relative; width: min(100%, 50dvh * var(--ratio)); margin: 0 auto; aspect-ratio: var(--ratio); display: grid; place-items: center; overflow: hidden; border: 2px dashed var(--line); border-radius: 8px; padding: 0; text-align: center; }
 .frame p { padding: 24px; }
 .frame.ready { border-style: solid; background: #fff; cursor: grab; touch-action: none; }
 .frame.ready:active { cursor: grabbing; }
 .frame img { position: absolute; max-width: none; user-select: none; -webkit-user-select: none; pointer-events: none; }
-.frame .whole { inset: 0; width: 100%; height: 100%; }
+.frame .whole { inset: 0; width: 100%; height: 100%; object-fit: contain; }
 .zoom { display: flex; align-items: center; gap: 12px; font-weight: 650; }
 .zoom input { flex: 1; min-width: 0; height: 44px; accent-color: var(--ink); }
 </style>

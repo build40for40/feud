@@ -6,6 +6,7 @@ import { showAverage, showNumber } from '../game/numbers'
 import type { View } from '../game/protocol'
 import Backdrop from '../parts/Backdrop.vue'
 import TeamName from '../parts/TeamName.vue'
+import { pictureUrl } from '../room'
 
 const props = defineProps<{ view: View }>()
 const data = computed(() => props.view.round!.data as AverageView)
@@ -16,7 +17,8 @@ const rows = computed(() =>
 </script>
 
 <template>
-  <div v-if="!data.teams" class="guesses">
+  <div v-if="!data.teams" :class="['guesses', { pictured: data.picture }]">
+    <img v-if="data.picture" :src="pictureUrl(view.code, data.picture)" alt="" />
     <p class="tally"><strong>{{ data.guessed.length }}</strong> of {{ playing.length }} guesses in</p>
     <ul class="names">
       <li v-for="player in playing" :key="player.id" :class="{ in: data.guessed.includes(player.id) }">{{ player.name }}</li>
@@ -41,6 +43,13 @@ const rows = computed(() =>
 .names { display: flex; flex-wrap: wrap; justify-content: center; gap: calc(0.7 * var(--u)); }
 .names li { padding: calc(0.35 * var(--u)) calc(1.1 * var(--u)); border-radius: calc(0.5 * var(--u)); background: var(--hull); color: #b9c4ff; font-size: calc(1.7 * var(--u)); font-weight: 700; }
 .names .in { background: var(--paper); color: var(--ink); }
+/* The picture takes the room, and the count squeezes in underneath. */
+.pictured { grid-template: minmax(0, 1fr) auto / auto minmax(0, 1fr); align-content: stretch; align-items: center; gap: calc(1 * var(--u)) calc(1.4 * var(--u)); }
+.pictured img { grid-column: 1 / -1; display: block; width: 100%; height: 100%; min-height: 0; object-fit: contain; }
+.pictured .tally { padding: 0; font-size: calc(1.8 * var(--u)); white-space: nowrap; }
+.pictured .tally strong { font-size: calc(3 * var(--u)); }
+.pictured .names { justify-content: flex-start; justify-self: start; gap: calc(0.4 * var(--u)); }
+.pictured .names li { padding: calc(0.2 * var(--u)) calc(0.7 * var(--u)); font-size: calc(1.3 * var(--u)); }
 .results { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: calc(1.2 * var(--u)); min-height: 0; }
 .answer { display: flex; align-items: center; justify-content: center; gap: calc(2 * var(--u)); padding: calc(0.7 * var(--u)) calc(2 * var(--u)); border-radius: calc(0.7 * var(--u)); border: calc(0.22 * var(--u)) solid var(--bulb); color: #fff; background: none; font-size: calc(2.2 * var(--u)); }
 .answer.up { animation: pop 0.45s cubic-bezier(0.2, 1.8, 0.4, 1); }

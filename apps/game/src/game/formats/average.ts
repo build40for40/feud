@@ -3,10 +3,13 @@
 import type { Amount } from '../numbers'
 import { RuleError, cleanAmount, needText } from './format'
 import type { BaseItem, Format } from './format'
+import { keepPicture } from '../pictures'
 
 export interface AverageItem extends BaseItem {
   format: 'average'
   answer: Amount
+  /** The id of a picture to go with the question. */
+  picture?: string
 }
 
 export interface AverageState {
@@ -30,6 +33,7 @@ export interface AverageView {
   guessed: string[]
   teams: TeamAverage[] | null
   answer: Amount | null
+  picture: string | null
 }
 
 export function averages(teams: string[], players: { id: string; teamId: string }[], guesses: Record<string, number>, answer: number | null): TeamAverage[] {
@@ -51,7 +55,7 @@ export const average: Format<AverageItem, AverageState, AverageMove, AverageView
 
   clean(raw, base) {
     needText(base)
-    return { ...base, format: 'average', answer: cleanAmount(raw.answer, base.text) }
+    return { ...base, format: 'average', answer: cleanAmount(raw.answer, base.text), ...keepPicture(raw) }
   },
 
   start: () => ({ averages: false, answer: false }),
@@ -81,6 +85,7 @@ export const average: Format<AverageItem, AverageState, AverageMove, AverageView
       guessed: players.filter((player) => player.id in guesses).map((player) => player.id),
       teams: state.averages ? averages(teams, players, guesses, state.answer ? item.answer.value : null) : null,
       answer: state.answer ? item.answer : null,
+      picture: item.picture ?? null,
     }
   },
 }

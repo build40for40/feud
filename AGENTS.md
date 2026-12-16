@@ -53,7 +53,7 @@ The host surveys about 30 fans, then runs the quiz on Google Meet. With everyone
 - **Feud:** 1 to 10 answers with whatever points the host wrote, three strikes, then a steal. Points are never scaled. The app suggests the next strike, but the host can pick any of X, XX and XXX. The host decides what counts and who gets the points.
 - **Danger board:** up to 10 names with hidden numbers. The lowest is the trap. With the trap off it's the climb. The names are mixed up when the round starts, unless the host drags them into their own order. Each name can have a square picture, cropped in the host remote (`src/parts/PicturePicker.vue`). One picture switches the big screen to a grid of them. Feud has none, because a picture would give a hidden answer away.
 - **Team average:** everyone guesses a number on their phone and the closest team average is lit up. The host gives the points.
-- **Freestyle:** puts any words on the screen.
+- **Freestyle:** puts any words on the screen. Like a team average, it can have one picture, which keeps its own shape and fills the board.
 - **Secrets:** unrevealed answers, numbers and guesses only go to pages with the host key. The key sits after the `#` in the host link, so it never reaches a server log.
 - **Getting rounds in:** typed in the host remote, or pasted from a private sheet with the columns format, question, answer and number. Never commit real ones.
 - **Monthly games:** "Start a new night" clears the scores and played rounds, and keeps the teams, players and running order.

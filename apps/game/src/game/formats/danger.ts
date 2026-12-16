@@ -2,7 +2,7 @@
 
 import { RuleError, cleanEntries, needText } from './format'
 import type { BaseItem, Entry, Format } from './format'
-import { isPictureId } from '../pictures'
+import { keepPicture } from '../pictures'
 
 export interface DangerEntry extends Entry {
   /** The id of a picture the room is keeping. */
@@ -35,10 +35,7 @@ export interface DangerView {
 }
 
 const withPictures = (entries: Entry[], raw: unknown): DangerEntry[] =>
-  entries.map((entry, index) => {
-    const { picture } = (raw as DangerEntry[])[index]!
-    return isPictureId(picture) ? { ...entry, picture } : entry
-  })
+  entries.map((entry, index) => ({ ...entry, ...keepPicture((raw as unknown[])[index]) }))
 
 const lowest = (entries: Entry[]) => Math.min(...entries.map((entry) => entry.value))
 
