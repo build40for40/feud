@@ -51,7 +51,7 @@ The host surveys about 30 fans, then runs the quiz on Google Meet. With everyone
 - **Players' pages match:** the join page, the phones and the backgrounds page wear the set too, through the `show` class in `src/styles/base.css`. A phone changes to its team's backdrop once it has a team. The host remote stays plain so it's quick to read.
 - **Running order:** any number of rounds in any order, plus a "final starts here" marker that shows a title and the scores. The host can jump, skip, reorder and replay.
 - **Feud:** 1 to 10 answers with whatever points the host wrote, three strikes, then a steal. Points are never scaled. The app suggests the next strike, but the host can pick any of X, XX and XXX. The host decides what counts and who gets the points.
-- **Danger board:** up to 10 names with hidden numbers. The lowest is the trap. With the trap off it's the climb.
+- **Danger board:** up to 10 names with hidden numbers. The lowest is the trap. With the trap off it's the climb. The names are mixed up when the round starts, unless the host drags them into their own order.
 - **Team average:** everyone guesses a number on their phone and the closest team average is lit up. The host gives the points.
 - **Freestyle:** puts any words on the screen.
 - **Secrets:** unrevealed answers, numbers and guesses only go to pages with the host key. The key sits after the `#` in the host link, so it never reaches a server log.

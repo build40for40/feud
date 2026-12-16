@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { COUNTDOWN_MS, MAX_LAG_MS, RuleError, SETTLE_MS, act, buzz, createGame, guess, join, leaders, nextItem, settle, suggestPair } from './engine'
 import type { Action, Game, Item, Played } from './engine'
 import type { FormatMove } from './formats'
+import { danger } from './formats/danger'
 import { viewFor } from './protocol'
 
 let count = 0
@@ -201,6 +202,15 @@ describe('danger board', () => {
     start('climb')
     expect(move({ kind: 'reveal', index: 1 })).toEqual([{ kind: 'reveal' }])
     expect(move({ kind: 'reveal', index: 0 })).toEqual([{ kind: 'reveal' }])
+  })
+
+  it('mixes the names up, unless the host chose the order', () => {
+    const entries = Array.from({ length: 10 }, (_, index) => ({ text: `Show ${index}`, value: 100 - index }))
+    const inOrder = entries.map((_, index) => index)
+    const item = danger.clean({ entries }, { id: 'd', text: 'Most?' })
+    expect(danger.start(item, () => 0).order).not.toEqual(inOrder)
+    expect(danger.start({ ...item, shuffle: undefined }, () => 0).order).not.toEqual(inOrder)
+    expect(danger.start(danger.clean({ ...item, shuffle: false }, { id: 'd', text: 'Most?' }), () => 0).order).toEqual(inOrder)
   })
 
   it('shows every name but hides the numbers, and which one is the trap', () => {

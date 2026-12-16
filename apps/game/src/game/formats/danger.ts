@@ -8,10 +8,12 @@ export interface DangerItem extends BaseItem {
   entries: Entry[]
   /** False for the climb, where the lowest is a good first pick and shouldn't get an X. */
   trap: boolean
+  /** False once the host has put the names in their own order. Missing means mix them up. */
+  shuffle?: boolean
 }
 
 export interface DangerState {
-  /** The entries in the order they're shown, so a sorted sheet doesn't give the game away. */
+  /** The entries in the order they're shown. Mixed up unless the host chose it, so a sorted sheet doesn't give the game away. */
   order: number[]
   revealed: number[]
   trap: boolean
@@ -37,12 +39,12 @@ export const danger: Format<DangerItem, DangerState, DangerMove, DangerView> = {
 
   clean(raw, base) {
     needText(base)
-    return { ...base, format: 'danger', entries: cleanEntries(raw.entries, base.text), trap: raw.trap !== false }
+    return { ...base, format: 'danger', entries: cleanEntries(raw.entries, base.text), trap: raw.trap !== false, shuffle: raw.shuffle !== false }
   },
 
   start(item, random) {
     const order = item.entries.map((_, index) => index)
-    for (let i = order.length - 1; i > 0; i--) {
+    for (let i = item.shuffle === false ? 0 : order.length - 1; i > 0; i--) {
       const j = Math.floor(random() * (i + 1))
       ;[order[i], order[j]] = [order[j]!, order[i]!]
     }
