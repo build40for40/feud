@@ -151,8 +151,6 @@ h2 { flex: 1; min-width: 0; font-size: 1.3rem; overflow-wrap: anywhere; }
 .dot { width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--soft); }
 .dot.on { background: #16803c; border-color: #16803c; }
 .small { min-width: 44px; padding: 6px; }
-/* Six dots. Dragging starts here only, so the rest of the page still scrolls. */
-.grip { flex: none; width: 32px; height: 44px; margin-left: -6px; border: 0; border-radius: 6px; background: radial-gradient(circle, var(--soft) 2px, transparent 2.6px) 0 0 / 8px 8px content-box; padding: 10px 8px; cursor: grab; touch-action: none; }
 .held { opacity: 0.35; }
 .above::before, .below::after, .end::before { content: ''; position: absolute; z-index: 1; left: 0; right: 0; height: 4px; border-radius: 2px; background: var(--action); }
 li.above::before { top: -2px; }
@@ -164,5 +162,4 @@ summary { min-height: 40px; display: inline-flex; align-items: center; cursor: p
 .edit { display: grid; gap: 10px; padding-bottom: 4px; }
 .edit label { display: grid; gap: 4px; font-weight: 650; font-size: 0.95rem; }
 .pair { display: grid; grid-template-columns: 1fr 7rem; gap: 10px; }
-.ghost { position: fixed; z-index: 20; inset: 0 auto auto 0; max-width: 70vw; padding: 8px 14px; border-radius: 8px; background: var(--ink); color: var(--paper); font-weight: 700; pointer-events: none; }
 </style>
