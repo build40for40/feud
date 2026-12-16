@@ -23,6 +23,7 @@ const draft = reactive({
   trap: props.item.format === 'danger' ? props.item.trap : true,
   shuffle: props.item.format === 'danger' ? props.item.shuffle !== false : true,
   answer: props.item.format === 'average' && props.item.text ? showNumber(props.item.answer) : '',
+  picture: 'picture' in props.item ? (props.item.picture ?? '') : '',
   lines: 'entries' in props.item ? props.item.entries.map((entry) => newLine(entry.text, showNumber(entry), 'picture' in entry ? entry.picture : '')) : [],
 })
 while (board && draft.lines.length < 4) draft.lines.push(newLine())
@@ -64,9 +65,11 @@ const problem = computed(() => {
   if (props.item.format === 'average' && !answer.value) return 'Type the real answer, as a number.'
   return ''
 })
-/** The line whose picture is being chosen. A feud keeps its answers hidden, so only a danger board has pictures. */
+/** One picture for the whole round. A feud has none, and a danger board has one for each answer instead. */
+const illustrated = props.item.format === 'average' || props.item.format === 'freestyle'
+/** What a picture is being chosen for: a line, or the round. */
 const picturing = ref<string | null>(null)
-const pictured = computed(() => draft.lines.find((line) => line.id === picturing.value))
+const pictured = computed(() => picturing.value === 'round' ? draft : draft.lines.find((line) => line.id === picturing.value))
 function setPicture(id: string) {
   if (pictured.value) pictured.value.picture = id
   picturing.value = null
@@ -77,9 +80,11 @@ const sum = computed(() => total(entries.value))
 function save() {
   if (problem.value) return
   const base = { id: props.item.id, text: draft.text.trim() }
+  const picture = draft.picture ? { picture: draft.picture } : {}
   if (props.item.format === 'feud') emit('save', { ...base, format: 'feud', entries: rank(entries.value) })
   else if (props.item.format === 'danger') emit('save', { ...base, format: 'danger', entries: entries.value, trap: draft.trap, shuffle: draft.shuffle })
-  else if (props.item.format === 'average') emit('save', { ...base, format: 'average', answer: answer.value! })
+  else if (props.item.format === 'average') emit('save', { ...base, format: 'average', answer: answer.value!, ...picture })
+  else if (props.item.format === 'freestyle') emit('save', { ...base, format: 'freestyle', ...picture })
   else emit('save', { ...base, format: props.item.format })
 }
 </script>
@@ -104,6 +109,13 @@ function save() {
       <button v-if="draft.lines.length < MAX_ENTRIES" type="button" class="btn quiet" @click="draft.lines.push(newLine())">Add an answer</button>
     </template>
     <label v-if="item.format === 'average'" class="stack tight">The real answer<input v-model="draft.answer" class="field" maxlength="20" inputmode="decimal" /></label>
+    <div v-if="illustrated" class="row">
+      <button type="button" class="picture large" :aria-label="`${draft.picture ? 'Change' : 'Add'} the picture for this round`" @click="picturing = 'round'">
+        <img v-if="draft.picture" :src="pictureUrl(code, draft.picture)" alt="" />
+        <svg v-else viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2" /><circle cx="9" cy="10" r="1.6" /><path d="m4 18 5.5-5 3.5 3 3-2.5 4.5 4" /></svg>
+      </button>
+      <p class="soft">{{ draft.picture ? 'Tap the picture to change or remove it.' : 'Tap the box to add a picture, or leave it out.' }}</p>
+    </div>
     <label v-if="sortable" class="check"><input v-model="draft.shuffle" type="checkbox" /> Mix up the order when the round starts. Untick it to keep yours.</label>
     <label v-if="item.format === 'danger'" class="check"><input v-model="draft.trap" type="checkbox" /> The lowest is the trap. Untick it for the climb.</label>
     <p v-if="item.format === 'feud'">Adds up to <strong>{{ sum }}</strong>. The board goes from most points to least, whatever order you type them in.</p>
@@ -115,7 +127,7 @@ function save() {
     </div>
     <p v-if="held" class="ghost" aria-hidden="true" :style="{ transform: `translate(${held.x + 14}px, ${held.y - 22}px)` }">{{ held.label }}</p>
   </form>
-  <PicturePicker v-if="pictured" :key="pictured.id" :code="code" :host-key="hostKey" :name="pictured.text || 'this answer'" :current="pictured.picture ? pictureUrl(code, pictured.picture) : null" @picked="setPicture" @remove="setPicture('')" @close="picturing = null" />
+  <PicturePicker v-if="pictured" :key="picturing!" :square="picturing !== 'round'" :code="code" :host-key="hostKey" :name="picturing === 'round' ? 'this round' : pictured.text || 'this answer'" :current="pictured.picture ? pictureUrl(code, pictured.picture) : null" @picked="setPicture" @remove="setPicture('')" @close="picturing = null" />
 </template>
 
 <style scoped>
@@ -129,8 +141,10 @@ h1 { font-size: 1.7rem; }
 .tight { gap: 4px; font-weight: 650; }
 .number { width: 112px; flex: none; }
 .picture { flex: none; width: 46px; height: 46px; padding: 0; border: 2px dashed var(--line); border-radius: 8px; background: none; overflow: hidden; cursor: pointer; }
+.picture.large { width: 96px; height: 72px; }
 .picture:has(img) { border-style: solid; }
 .picture img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.picture.large img { object-fit: contain; }
 .picture svg { display: block; width: 24px; margin: auto; fill: none; stroke: var(--soft); stroke-width: 1.8; stroke-linejoin: round; }
 @media (max-width: 480px) { .picture ~ .number { width: 96px; padding-inline: 8px; } }
 .check { display: flex; gap: 12px; align-items: center; min-height: 44px; }

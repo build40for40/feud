@@ -216,6 +216,20 @@ describe('danger board', () => {
     expect(everyoneSees(game)).toContain(picture)
   })
 
+  it('takes a picture for a whole round, and waits for that one too', () => {
+    const picture = 'b'.repeat(32)
+    const { game, go, start, move } = setUp()
+    go({ do: 'items', items: [{ id: 'avg', format: 'average', text: 'How many?', answer: { value: 5 }, picture }, { id: 'f', format: 'freestyle', text: 'Who?', picture }, { id: 'no', format: 'freestyle', text: 'Who?', picture: 'https://example.com/x.jpg' }] })
+    expect(game.items.map((item) => 'picture' in item)).toEqual([true, true, false])
+    start('avg')
+    expect(everyoneSees(game)).not.toContain(picture)
+    go({ do: 'show' })
+    expect(everyoneSees(game)).toContain(picture)
+    start('f')
+    move({ kind: 'text', text: 'Still here' })
+    expect(viewFor(game, 'screen', null, new Set()).round!.data).toEqual({ text: 'Still here', picture })
+  })
+
   it('mixes the names up, unless the host chose the order', () => {
     const entries = Array.from({ length: 10 }, (_, index) => ({ text: `Show ${index}`, value: 100 - index }))
     const inOrder = entries.map((_, index) => index)
@@ -300,7 +314,7 @@ describe('freestyle', () => {
     start('free')
     expect(everyoneSees(game)).toContain('Sing a theme tune')
     move({ kind: 'text', text: 'Now backwards' })
-    expect(viewFor(game, 'screen', null, new Set()).round!.data).toEqual({ text: 'Now backwards' })
+    expect(viewFor(game, 'screen', null, new Set()).round!.data).toEqual({ text: 'Now backwards', picture: null })
   })
 })
 

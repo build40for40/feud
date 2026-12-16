@@ -2,9 +2,12 @@
 
 import { RuleError, TEXT_LIMIT, needText, tidy } from './format'
 import type { BaseItem, Format } from './format'
+import { keepPicture } from '../pictures'
 
 export interface FreestyleItem extends BaseItem {
   format: 'freestyle'
+  /** The id of a picture to go over the words. */
+  picture?: string
 }
 
 export interface FreestyleState {
@@ -12,7 +15,9 @@ export interface FreestyleState {
 }
 
 export type FreestyleMove = { kind: 'text'; text: string }
-export type FreestyleView = FreestyleState
+export interface FreestyleView extends FreestyleState {
+  picture: string | null
+}
 
 export const freestyle: Format<FreestyleItem, FreestyleState, FreestyleMove, FreestyleView> = {
   label: 'Freestyle',
@@ -22,9 +27,9 @@ export const freestyle: Format<FreestyleItem, FreestyleState, FreestyleMove, Fre
 
   blank: () => ({ format: 'freestyle', text: '' }),
 
-  clean(_raw, base) {
+  clean(raw, base) {
     needText(base)
-    return { ...base, format: 'freestyle' }
+    return { ...base, format: 'freestyle', ...keepPicture(raw) }
   },
 
   start: (item) => ({ text: item.text }),
@@ -37,5 +42,5 @@ export const freestyle: Format<FreestyleItem, FreestyleState, FreestyleMove, Fre
     return []
   },
 
-  view: ({ state }) => ({ text: state.text }),
+  view: ({ item, state }) => ({ text: state.text, picture: item.picture ?? null }),
 }

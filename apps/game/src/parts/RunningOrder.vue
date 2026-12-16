@@ -64,6 +64,7 @@ function clear() {
           <summary>{{ item.format === 'final' || item.format === 'freestyle' ? 'Change' : 'Answers' }}</summary>
           <ol v-if="'entries' in item" class="entries"><li v-for="(entry, place) in item.entries" :key="place"><img v-if="'picture' in entry && entry.picture" class="thumb" :src="pictureUrl(code, entry.picture)" alt="" loading="lazy" /><span>{{ entry.text }}</span><b>{{ showNumber(entry) }}</b></li></ol>
           <p v-if="item.format === 'average'"><b>{{ showNumber(item.answer) }}</b></p>
+          <img v-if="'picture' in item && item.picture" class="round-picture" :src="pictureUrl(code, item.picture)" alt="" loading="lazy" />
           <div class="row"><button class="btn quiet" @click="editing = item">Edit</button><button class="btn quiet" @click="remove(item)">Delete</button></div>
         </details>
       </li>
@@ -106,5 +107,6 @@ summary { min-height: 32px; display: inline-flex; align-items: center; cursor: p
 details .row { margin-top: 8px; }
 .entries li { display: flex; align-items: center; gap: 12px; padding: 3px 0; }
 .entries b { margin-left: auto; }
+.round-picture { display: block; max-width: 160px; max-height: 110px; margin-top: 8px; border-radius: 8px; }
 .preview { padding: 10px 0; border-top: 2px solid var(--shade); }
 </style>
