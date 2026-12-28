@@ -4,6 +4,11 @@ import { ref } from 'vue'
 
 let context: AudioContext | null = null
 let out: AudioNode | null = null
+/** The big X has its own, quieter way out. */
+let strikeOut: AudioNode | null = null
+
+/** About one notch down from everything else. */
+const STRIKE_LEVEL = 0.8
 
 /** Browsers stay silent until somebody clicks the page. */
 export const soundOn = ref(false)
@@ -14,6 +19,13 @@ export async function unlockSound() {
     const limiter = context.createDynamicsCompressor()
     limiter.connect(context.destination)
     out = limiter
+
+    // Turned down after its limiter, which would otherwise even a quieter X back up.
+    const strikeLimiter = context.createDynamicsCompressor()
+    const level = context.createGain()
+    level.gain.value = STRIKE_LEVEL
+    strikeLimiter.connect(level).connect(context.destination)
+    strikeOut = strikeLimiter
   }
   await context.resume()
   soundOn.value = context.state === 'running'
@@ -28,10 +40,11 @@ interface Note {
   length: number
   /** Seconds at full volume before it fades. */
   hold?: number
+  into?: AudioNode | null
 }
 
-function play({ at = 0, type = 'sine', from, to, volume, length, hold = 0 }: Note) {
-  if (!context || !out || context.state !== 'running') return
+function play({ at = 0, type = 'sine', from, to, volume, length, hold = 0, into = out }: Note) {
+  if (!context || !into || context.state !== 'running') return
   const start = context.currentTime + at
   const oscillator = context.createOscillator()
   const gain = context.createGain()
@@ -42,7 +55,7 @@ function play({ at = 0, type = 'sine', from, to, volume, length, hold = 0 }: Not
   gain.gain.exponentialRampToValueAtTime(volume, start + 0.005)
   gain.gain.setValueAtTime(volume, start + 0.005 + hold)
   gain.gain.exponentialRampToValueAtTime(0.0001, start + length)
-  oscillator.connect(gain).connect(out)
+  oscillator.connect(gain).connect(into)
   oscillator.start(start)
   oscillator.stop(start + length + 0.05)
 }
@@ -59,8 +72,8 @@ export const sounds = {
     bell(1760, 0.09, 0.22)
   },
   strike() {
-    for (const from of [98, 104, 147]) play({ type: 'sawtooth', from, to: from * 0.93, volume: 0.26, length: 0.95, hold: 0.7 })
-    play({ type: 'square', from: 73, volume: 0.22, length: 0.95, hold: 0.7 })
+    for (const from of [98, 104, 147]) play({ type: 'sawtooth', from, to: from * 0.93, volume: 0.26, length: 0.95, hold: 0.7, into: strikeOut })
+    play({ type: 'square', from: 73, volume: 0.22, length: 0.95, hold: 0.7, into: strikeOut })
   },
   buzz() {
     play({ type: 'square', from: 440, volume: 0.2, length: 0.16, hold: 0.1 })
