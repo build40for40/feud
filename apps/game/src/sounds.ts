@@ -72,8 +72,14 @@ export const sounds = {
     bell(1760, 0.09, 0.22)
   },
   strike() {
-    for (const from of [98, 104, 147]) play({ type: 'sawtooth', from, to: from * 0.93, volume: 0.26, length: 0.95, hold: 0.7, into: strikeOut })
-    play({ type: 'square', from: 73, volume: 0.22, length: 0.95, hold: 0.7, into: strikeOut })
+    // A flat studio buzzer: two low notes slightly out of tune, so they growl, with the top end taken off.
+    if (!context || !strikeOut) return
+    const muffle = context.createBiquadFilter()
+    muffle.type = 'lowpass'
+    muffle.frequency.value = 3500
+    muffle.connect(strikeOut)
+    const voices: [OscillatorType, number, number][] = [['square', 110, 0.21], ['sawtooth', 113, 0.21], ['square', 220, 0.08]]
+    for (const [type, from, volume] of voices) play({ type, from, volume, length: 0.8, hold: 0.755, into: muffle })
   },
   buzz() {
     play({ type: 'square', from: 440, volume: 0.2, length: 0.16, hold: 0.1 })
